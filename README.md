@@ -1,6 +1,6 @@
 # FACELESS
 
-Production-oriented AI short-video automation platform. Phase 4 turns authenticated, user-owned Series into structured scripts, versioned portrait visuals, and normalized narration audio on the durable runtime.
+Production-oriented AI short-video automation platform. Phase 5 turns authenticated, user-owned Series into structured scripts, versioned portrait visuals, normalized narration audio, and word-timed ASS subtitles on the durable runtime.
 
 ## What is included
 
@@ -26,6 +26,9 @@ Production-oriented AI short-video automation platform. Phase 4 turns authentica
 - whole-script TTS through the AI Router with local OmniVoice, a deterministic mock, and an optional OpenAI adapter
 - immutable/versioned `VoiceTrack` assets normalized by FFmpeg to browser-playable mono 48 kHz WAV
 - authenticated audio preview, byte-range delivery, retry-safe jobs, and TTS usage in audio seconds
+- provider-first word timestamps with local Whisper alignment fallback
+- durable `SubtitleTrack`/`SubtitleCue` timing plus immutable ASS subtitle assets
+- short-form 1–5 word cues with safe margins and per-word karaoke highlighting
 
 ## Requirements
 
@@ -36,7 +39,7 @@ Production-oriented AI short-video automation platform. Phase 4 turns authentica
 - FFmpeg and ffprobe available on `PATH` (or configured with `FFMPEG_PATH` and `FFPROBE_PATH`)
 - NVIDIA GPU with about 4 GB or more VRAM for local OmniVoice (CPU mode is supported but slow)
 
-Phase 4 uses FFmpeg only for narration normalization and validation. Full video rendering remains Phase 6.
+Phase 5 uses FFmpeg only for narration normalization and validation. Subtitles remain a separate ASS layer; full video rendering remains Phase 6.
 
 ## Local setup
 
@@ -89,7 +92,9 @@ pnpm tts:omnivoice:check
 pnpm tts:omnivoice
 ```
 
-Leave the OmniVoice service running, then restart any already-running worker in another terminal. OmniVoice failures are surfaced to the job retry/DLQ flow instead of silently changing voices:
+Leave the OmniVoice service running, then restart any already-running worker in another terminal. OmniVoice failures are surfaced to the job retry/DLQ flow instead of silently changing voices.
+
+The same service loads Whisper on CPU only when a TTS provider does not return word timestamps. The first alignment is a cold start and may download/cache `openai/whisper-large-v3-turbo` under `E:\OmniVoice\models`; later alignments reuse it. Override `OMNIVOICE_ASR_MODEL` or `OMNIVOICE_ASR_DEVICE` before starting the service when needed.
 
 OmniVoice local inference has no per-request API charge. Its code is Apache-2.0, while the released pretrained model is CC-BY-NC and therefore restricted to non-commercial use. See the [official OmniVoice repository](https://github.com/k2-fsa/OmniVoice).
 
@@ -101,6 +106,8 @@ OPENROUTER_API_KEY=
 OPENROUTER_MODEL=openrouter/free
 OMNIVOICE_TTS_URL=http://127.0.0.1:8100
 OMNIVOICE_TTS_MODEL=k2-fsa/OmniVoice
+SUBTITLE_ALIGNMENT_PROVIDER=omnivoice-whisper
+SUBTITLE_ALIGNMENT_MODEL=openai/whisper-large-v3-turbo
 MOCK_AI=true
 ```
 
@@ -114,6 +121,8 @@ PostgreSQL stores metadata and durable lifecycle state. Media bytes always pass 
 
 The checked-in example selects `AI_LLM_PROVIDER=openrouter` with `OPENROUTER_MODEL=openrouter/free`; the schema-level fallback remains `mock` when no provider is configured. Images remain deterministic and free. On Windows, `AI_TTS_PROVIDER=omnivoice-local` provides neural offline narration without an API key after the model is downloaded; `mock` remains available for tests. OmniVoice supports more than 600 languages and the current provider uses voice-design prompts for the three provider-neutral narrator choices. Run `pnpm test:phase4:smoke` to verify the complete visual/voice revision lifecycle against PostgreSQL and isolated local object storage; test records and files are automatically cleaned up.
 
+Run `pnpm test:phase5:smoke` to verify automatic voice-to-subtitle chaining, cue persistence, ASS output, and immutable realignment against PostgreSQL and isolated local storage.
+
 ## Current boundary
 
-Phase 4 ends at `VOICE_READY` with one normalized, previewable whole-narration track for the current revision. Subtitle timing, final video rendering, publishing, and analytics remain locked to their later roadmap phases.
+Phase 5 ends at `SUBTITLES_READY` with validated word-level cues and one downloadable ASS layer for the current revision. Final video rendering, publishing, and analytics remain locked to their later roadmap phases.

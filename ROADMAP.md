@@ -69,9 +69,19 @@ Exit gate: every current-revision scene has one active visual asset and the proj
 
 Exit gate: a complete visual revision can generate and play one normalized narration track, reach `VOICE_READY`, regenerate to a new immutable version, reject stale writes, and preserve valid TTS across image-only edits.
 
-## Phase 5 — Subtitle timing
+## Phase 5 — Subtitle timing (complete)
 
-Provider word timestamps first, alignment fallback, ASS output, short-form presets.
+- [x] Provider word timestamps are preferred when TTS exposes them
+- [x] Local Whisper word alignment fallback through the OmniVoice service
+- [x] Source-transcript reconciliation rejects low-confidence mismatches
+- [x] Durable revision/version-aware `SubtitleTrack` and `SubtitleCue` records
+- [x] Immutable ASS assets stored through `StorageProvider`
+- [x] Short-form preset with 1–5 centered words, safe margins, and word highlighting
+- [x] Automatic voice → subtitle job chaining plus manual realignment
+- [x] Authenticated cue viewer and ASS download in the video workspace
+- [x] Unit, production build, PostgreSQL/storage lifecycle, and real Whisper checks
+
+Exit gate: a current-revision voice track automatically produces validated word-level timing and a separate ASS layer, reaches `SUBTITLES_READY`, can realign to a new immutable version, and never substitutes uniform whole-track word division for missing alignment.
 
 ## Phase 6 — Renderer milestone
 

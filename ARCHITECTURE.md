@@ -1,6 +1,6 @@
 # FACELESS Architecture
 
-This document describes the platform through Phase 4. Architecture V4 is authoritative; earlier requirements supply detail where they do not conflict.
+This document describes the platform through Phase 5. Architecture V4 is authoritative; earlier requirements supply detail where they do not conflict.
 
 ## Principles
 
@@ -84,6 +84,8 @@ Phase 3 registers an image capability independently from the LLM capability. `ge
 
 Phase 4 registers TTS independently from both LLM and image capabilities. `VoiceGenerationService` persists `voice-track=PENDING` before enqueueing `voice:{videoProjectId}:{revision}`. The generation worker synthesizes the complete narration through `AIRouter`, normalizes the provider output with FFmpeg, validates mono 48 kHz audio with ffprobe, writes the immutable WAV through `StorageProvider`, and commits `Asset`, `VoiceTrack`, dependency, project status, and event before publishing SSE. `VOICE_READY` is reached at 65%.
 
+Phase 5 automatically enqueues `generate-subtitles` after the voice transition commits. Provider word timestamps take priority. When absent, the worker sends narration audio to the local OmniVoice service's lazy-loaded Whisper aligner, reconciles recognized words to the canonical script, and rejects low-match or invalid timing rather than evenly dividing the track. The worker groups one to five words per cue, writes a portrait-safe ASS file with karaoke highlighting to `StorageProvider`, then atomically persists `SubtitleTrack`, ordered `SubtitleCue` rows, the `subtitles` dependency, and `SUBTITLES_READY` at 75%. Manual realignment marks the prior track inactive and creates a new immutable timing and ASS version.
+
 The provider-neutral Series voice IDs map inside adapters. OmniVoice supplies local neural speech, the deterministic mock keeps tests portable, and OpenAI uses the Audio speech endpoint when explicitly configured. All successful providers record `TTS` usage in `AUDIO_SECOND`. The UI discloses that playback is synthetic.
 
 Scene image lineages use `scene:{index}:image`. Regeneration creates a new project revision and a new asset version for only the selected lineage. Unchanged current assets receive revision-specific metadata rows pointing to the same immutable object, avoiding duplicate generation and storage. Uploads follow the same path after server-side MIME, size, decode, and 1080×1920 normalization checks. Removing an image creates a revision with that lineage intentionally absent; historical objects remain immutable for audit and a missing-visual retry restores only that dependency.
@@ -116,4 +118,4 @@ Provider secrets and encrypted OAuth credentials stay server-side. API inputs ar
 
 ## Current deliberate limits
 
-No subtitle alignment, final FFmpeg video composition, social API connection, or production scheduler is implemented yet. FFmpeg is currently limited to narration normalization. Mocks prove text/image/audio behavior without paid credentials, Windows can synthesize speech locally, and the S3-compatible adapter is present while local storage remains the development default.
+No final FFmpeg video composition, social API connection, or production scheduler is implemented yet. ASS subtitles are generated and versioned but are not burned into source images; Phase 6 consumes them as a separate render layer. FFmpeg is currently limited to narration normalization. Mocks prove text/image/audio behavior without paid credentials, Windows can synthesize speech and align words locally, and the S3-compatible adapter is present while local storage remains the development default.

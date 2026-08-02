@@ -81,7 +81,7 @@ export class VoiceGenerationService {
 export class VoiceAssetWriter {
   constructor(private readonly storage: StorageProvider) {}
 
-  async persist(input: { videoProjectId: string; revision: number; userId: string; voiceId: string; provider: string; model?: string; audio: NormalizedAudio }) {
+  async persist(input: { videoProjectId: string; revision: number; userId: string; voiceId: string; provider: string; model?: string; audio: NormalizedAudio; wordTimestamps?: TTSOutput["wordTimestamps"] }) {
     const project = await db.videoProject.findUniqueOrThrow({ where: { id: input.videoProjectId }, include: { series: true } });
     if (project.revision !== input.revision || project.series.userId !== input.userId) throw new DomainError("STALE_REVISION", "Voice result belongs to a stale revision");
     const latest = await db.voiceTrack.aggregate({ where: { videoProjectId: input.videoProjectId }, _max: { version: true } });
@@ -95,7 +95,7 @@ export class VoiceAssetWriter {
       await tx.asset.updateMany({ where: { videoProjectId: project.id, lineageKey: voiceLineageKey, active: true }, data: { active: false } });
       await tx.voiceTrack.updateMany({ where: { videoProjectId: project.id, active: true }, data: { active: false } });
       const asset = await tx.asset.create({ data: { videoProjectId: project.id, parentAssetId: parent?.id, lineageKey: voiceLineageKey, source: "generated", type: "voice-track", lifecycle: "INTERMEDIATE", provider: input.provider, objectKey: stored.key, mimeType: stored.contentType, hash: stored.hash, sizeBytes: stored.size, version, revision: input.revision, active: true, metadata: { durationMs: input.audio.durationMs, sampleRate: input.audio.sampleRate, channels: input.audio.channels, voiceId: input.voiceId, model: input.model } } });
-      const track = await tx.voiceTrack.create({ data: { videoProjectId: project.id, assetId: asset.id, provider: input.provider, model: input.model, voiceId: input.voiceId, durationMs: input.audio.durationMs, sampleRate: input.audio.sampleRate, channels: input.audio.channels, revision: input.revision, version, active: true, metadata: { syntheticVoice: true } } });
+      const track = await tx.voiceTrack.create({ data: { videoProjectId: project.id, assetId: asset.id, provider: input.provider, model: input.model, voiceId: input.voiceId, durationMs: input.audio.durationMs, sampleRate: input.audio.sampleRate, channels: input.audio.channels, revision: input.revision, version, active: true, metadata: { syntheticVoice: true, ...(input.wordTimestamps?.length ? { wordTimestamps: input.wordTimestamps } : {}) } } });
       await tx.pipelineDependency.upsert({ where: { videoProjectId_revision_key: { videoProjectId: project.id, revision: input.revision, key: voiceDependencyKey } }, create: { videoProjectId: project.id, revision: input.revision, key: voiceDependencyKey, state: "READY", assetId: asset.id }, update: { state: "READY", assetId: asset.id } });
       await tx.videoProject.update({ where: { id: project.id }, data: { status: "VOICE_READY", currentStage: "VOICE_READY", progress: 65, errorCode: null, errorMessage: null } });
       const event = mapEvent(await tx.pipelineEvent.create({ data: { videoProjectId: project.id, stage: "VOICE", eventType: "voice.completed", progress: 65, message: `${Math.round(input.audio.durationMs / 1_000)}s narration ready`, metadata: { revision: input.revision, assetId: asset.id, voiceTrackId: track.id, provider: input.provider, version } } }));
@@ -108,23 +108,26 @@ export class VoiceAssetWriter {
 
 export class VoiceJobProcessor {
   private readonly writer: VoiceAssetWriter;
-  constructor(private readonly router: AIRouter, storage: StorageProvider) { this.writer = new VoiceAssetWriter(storage); }
+  constructor(private readonly router: AIRouter, storage: StorageProvider, private readonly onComplete?: (data: VoiceJobData) => Promise<unknown>) { this.writer = new VoiceAssetWriter(storage); }
 
   async process(data: VoiceJobData) {
     const project = await db.videoProject.findUnique({ where: { id: data.videoProjectId }, include: { series: true } });
     if (!project || project.series.userId !== data.userId) throw new DomainError("VIDEO_NOT_FOUND", "Video was not found");
     if (project.revision !== data.revision) throw new DomainError("STALE_REVISION", "Voice job belongs to a stale revision");
     const existing = await db.voiceTrack.findUnique({ where: { videoProjectId_revision: { videoProjectId: project.id, revision: data.revision } } });
-    if (existing) return existing;
+    if (existing) { await this.onComplete?.(data); return existing; }
     await db.pipelineDependency.updateMany({ where: { videoProjectId: project.id, revision: data.revision, key: voiceDependencyKey }, data: { state: "RUNNING" } });
+    let saved;
     try {
       const result = await this.router.execute<TTSOutput>({ task: "tts", input: { narration: project.script, voiceId: project.series.voiceId, language: project.series.language }, userId: data.userId, seriesId: project.seriesId, videoProjectId: project.id });
       const config = getConfig();
       const audio = await normalizeNarrationAudio(result.output.body, { ffmpegPath: config.FFMPEG_PATH, ffprobePath: config.FFPROBE_PATH });
-      return this.writer.persist({ videoProjectId: project.id, revision: data.revision, userId: data.userId, voiceId: project.series.voiceId, provider: result.provider ?? "unknown-tts-provider", model: result.model, audio });
+      saved = await this.writer.persist({ videoProjectId: project.id, revision: data.revision, userId: data.userId, voiceId: project.series.voiceId, provider: result.provider ?? "unknown-tts-provider", model: result.model, audio, wordTimestamps: result.output.wordTimestamps });
     } catch (error) {
       if (!(error instanceof DomainError && error.code === "STALE_REVISION")) await db.$transaction([db.pipelineDependency.updateMany({ where: { videoProjectId: project.id, revision: data.revision, key: voiceDependencyKey }, data: { state: "FAILED" } }), db.videoProject.updateMany({ where: { id: project.id, revision: data.revision }, data: { status: "FAILED", currentStage: "VOICE_FAILED", errorCode: error instanceof DomainError ? error.code : "VOICE_GENERATION_FAILED", errorMessage: error instanceof Error ? error.message : String(error) } })]);
       throw error;
     }
+    await this.onComplete?.(data);
+    return saved;
   }
 }

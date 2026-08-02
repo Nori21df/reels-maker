@@ -211,7 +211,7 @@ export class GenerationJobProcessor {
   private async scenes(data: GenerationJobData) {
     const project = await this.project(data);
     const existingPlan = await db.scene.findMany({ where: { videoProjectId: project.id, revision: data.revision }, orderBy: { sceneIndex: "asc" } });
-    if (existingPlan.length && ["SCRIPT_READY", "GENERATING_VISUALS", "VISUALS_READY", "GENERATING_VOICE", "VOICE_READY"].includes(project.status)) {
+    if (existingPlan.length && ["SCRIPT_READY", "GENERATING_VISUALS", "VISUALS_READY", "GENERATING_VOICE", "VOICE_READY", "GENERATING_SUBTITLES", "SUBTITLES_READY"].includes(project.status)) {
       await this.onScenePlanReady?.(data, false);
       return scenePlanOutputSchema.parse({ scenes: existingPlan.map((scene) => ({ narration: scene.narration, visualPrompt: scene.visualPrompt, duration: Math.round(scene.durationMs / 1000) })) });
     }
@@ -237,7 +237,7 @@ export class GenerationJobProcessor {
     const project = await this.project(data);
     const existing = await db.scene.findMany({ where: { videoProjectId: project.id, revision: data.revision }, orderBy: { sceneIndex: "asc" } });
     const completed = existing.find((scene) => scene.sceneIndex === data.sceneIndex);
-    if (completed && ["SCRIPT_READY", "GENERATING_VISUALS", "VISUALS_READY", "GENERATING_VOICE", "VOICE_READY"].includes(project.status)) {
+    if (completed && ["SCRIPT_READY", "GENERATING_VISUALS", "VISUALS_READY", "GENERATING_VOICE", "VOICE_READY", "GENERATING_SUBTITLES", "SUBTITLES_READY"].includes(project.status)) {
       await this.onScenePlanReady?.(data, true);
       return sceneOutputSchema.parse({ narration: completed.narration, visualPrompt: completed.visualPrompt, duration: Math.round(completed.durationMs / 1000) });
     }

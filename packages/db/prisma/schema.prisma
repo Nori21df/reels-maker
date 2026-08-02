@@ -19,6 +19,8 @@ enum VideoStatus {
   VISUALS_READY
   GENERATING_VOICE
   VOICE_READY
+  GENERATING_SUBTITLES
+  SUBTITLES_READY
   RENDER_QUEUED
   RENDERING
   READY
@@ -153,6 +155,8 @@ model VideoProject {
   jobs                 RenderJob[]
   publishJobs          PublishJob[]
   voiceTracks          VoiceTrack[]
+  subtitleTracks       SubtitleTrack[]
+  subtitleCues         SubtitleCue[]
   usage                UsageRecord[]
   deadLetters          DeadLetterJob[]
   topicHistory         TopicHistory[]
@@ -198,6 +202,7 @@ model Asset {
   sceneId        String?
   scene          Scene?         @relation(fields: [sceneId], references: [id], onDelete: SetNull)
   voiceTrack     VoiceTrack?
+  subtitleTrack  SubtitleTrack?
   parentAssetId  String?
   lineageKey     String?
   source         String         @default("generated")
@@ -238,6 +243,46 @@ model VoiceTrack {
 
   @@unique([videoProjectId, revision])
   @@index([videoProjectId, active])
+}
+
+model SubtitleTrack {
+  id             String         @id @default(cuid())
+  videoProjectId String
+  videoProject   VideoProject   @relation(fields: [videoProjectId], references: [id], onDelete: Cascade)
+  assetId        String         @unique
+  asset          Asset          @relation(fields: [assetId], references: [id], onDelete: Restrict)
+  provider       String
+  model          String?
+  format         String         @default("ass")
+  preset         String         @default("short-bold")
+  durationMs     Int
+  revision       Int
+  version        Int            @default(1)
+  active         Boolean        @default(true)
+  metadata       Json?
+  createdAt      DateTime       @default(now())
+  cues           SubtitleCue[]
+
+  @@unique([videoProjectId, revision, version])
+  @@index([videoProjectId, active])
+}
+
+model SubtitleCue {
+  id              String         @id @default(cuid())
+  subtitleTrackId String
+  subtitleTrack   SubtitleTrack  @relation(fields: [subtitleTrackId], references: [id], onDelete: Cascade)
+  videoProjectId  String
+  videoProject    VideoProject   @relation(fields: [videoProjectId], references: [id], onDelete: Cascade)
+  revision        Int
+  cueIndex        Int
+  startMs         Int
+  endMs           Int
+  text            String
+  wordData        Json?
+  createdAt       DateTime       @default(now())
+
+  @@unique([subtitleTrackId, cueIndex])
+  @@index([videoProjectId, revision, cueIndex])
 }
 
 model PipelineDependency {

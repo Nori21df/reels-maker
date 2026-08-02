@@ -24,6 +24,7 @@
     "test:phase2:smoke": "tsx tests/phase2-smoke.ts",
     "test:phase3:smoke": "tsx tests/phase3-smoke.ts",
     "test:phase4:smoke": "tsx tests/phase4-smoke.ts",
+    "test:phase5:smoke": "tsx tests/phase5-smoke.ts",
     "db:generate": "prisma generate --schema packages/db/prisma/schema.prisma",
     "db:migrate": "prisma migrate dev --schema packages/db/prisma/schema.prisma",
     "db:deploy": "prisma migrate deploy --schema packages/db/prisma/schema.prisma",

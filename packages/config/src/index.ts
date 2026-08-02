@@ -23,6 +23,8 @@ const envSchema = z.object({
   OPENAI_TTS_MODEL: z.string().min(1).default("gpt-4o-mini-tts"),
   OMNIVOICE_TTS_URL: z.string().url().default("http://127.0.0.1:8100"),
   OMNIVOICE_TTS_MODEL: z.string().min(1).default("k2-fsa/OmniVoice"),
+  SUBTITLE_ALIGNMENT_PROVIDER: z.enum(["omnivoice-whisper"]).default("omnivoice-whisper"),
+  SUBTITLE_ALIGNMENT_MODEL: z.string().min(1).default("openai/whisper-large-v3-turbo"),
   FFMPEG_PATH: z.string().min(1).default("ffmpeg"),
   FFPROBE_PATH: z.string().min(1).default("ffprobe"),
   OPENAI_INPUT_COST_PER_MILLION: z.coerce.number().nonnegative().default(5),

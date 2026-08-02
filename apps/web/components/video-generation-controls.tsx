@@ -50,6 +50,11 @@ export function VoiceGenerationButton({ videoId, regenerate = false }: { videoId
   return <ActionButton endpoint={`/api/videos/${videoId}/${regenerate ? "regenerate-voice" : "generate-voice"}`} label={regenerate ? "New narration" : "Generate narration"} onStarted={() => router.refresh()} />;
 }
 
+export function SubtitleGenerationButton({ videoId, regenerate = false }: { videoId: string; regenerate?: boolean }) {
+  const router = useRouter();
+  return <ActionButton endpoint={`/api/videos/${videoId}/generate-subtitles`} label={regenerate ? "Realign subtitles" : "Generate subtitles"} onStarted={() => router.refresh()} />;
+}
+
 export function SceneVisualControls({ videoId, sceneIndex, hasAsset }: { videoId: string; sceneIndex: number; hasAsset: boolean }) {
   const router = useRouter();
   const [uploading, setUploading] = useState(false);

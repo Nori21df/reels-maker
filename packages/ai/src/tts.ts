@@ -18,7 +18,8 @@ export const ttsInputSchema = z.object({
 });
 
 export type TTSInput = z.infer<typeof ttsInputSchema>;
-export type TTSOutput = { body: Buffer; mimeType: "audio/wav"; durationMs?: number };
+export type TTSWordTimestamp = { text: string; startMs: number; endMs: number; confidence?: number };
+export type TTSOutput = { body: Buffer; mimeType: "audio/wav"; durationMs?: number; wordTimestamps?: TTSWordTimestamp[] };
 
 export interface TTSProvider extends AIProvider {
   readonly capability: "tts";
@@ -28,6 +29,19 @@ export interface TTSProvider extends AIProvider {
 export function estimateSpeechDurationMs(narration: string) {
   const words = narration.trim().split(/\s+/u).filter(Boolean).length;
   return Math.max(1_000, Math.min(180_000, Math.round(words / 2.45 * 1_000)));
+}
+
+function deterministicWordTimestamps(narration: string, durationMs: number): TTSWordTimestamp[] {
+  const words = narration.trim().split(/\s+/u).filter(Boolean);
+  const weights = words.map((word) => Math.max(1, word.replace(/[^\p{L}\p{N}]/gu, "").length) + (/[.!?]$/u.test(word) ? 4 : /[,;:]$/u.test(word) ? 2 : 0));
+  const total = weights.reduce((sum, weight) => sum + weight, 0);
+  let cursor = 0;
+  return words.map((text, index) => {
+    const endMs = index === words.length - 1 ? durationMs : Math.max(cursor + 1, Math.round(durationMs * weights.slice(0, index + 1).reduce((sum, weight) => sum + weight, 0) / total));
+    const word = { text, startMs: cursor, endMs, confidence: 1 };
+    cursor = endMs;
+    return word;
+  });
 }
 
 function wavHeader(dataBytes: number, sampleRate: number) {
@@ -57,7 +71,7 @@ export class DeterministicTTSProvider implements TTSProvider {
       const value = voiced ? Math.sin(2 * Math.PI * (frequency + (syllable % 4) * 11) * index / sampleRate) * Math.max(0, envelope) * 2_800 : 0;
       pcm.writeInt16LE(Math.round(value), index * 2);
     }
-    return { output: { body: Buffer.concat([wavHeader(pcm.byteLength, sampleRate), pcm]), mimeType: "audio/wav", durationMs }, model: "mock-narrator-v1", usage: { quantity: durationMs / 1_000, unit: "AUDIO_SECOND", estimatedCostUsd: 0 } };
+    return { output: { body: Buffer.concat([wavHeader(pcm.byteLength, sampleRate), pcm]), mimeType: "audio/wav", durationMs, wordTimestamps: deterministicWordTimestamps(parsed.narration, durationMs) }, model: "mock-narrator-v1", usage: { quantity: durationMs / 1_000, unit: "AUDIO_SECOND", estimatedCostUsd: 0 } };
   }
 
   async execute<T>(request: AIRequest): Promise<AIResult<T>> {

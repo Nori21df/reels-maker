@@ -9,5 +9,7 @@ if (-not $env:OMNIVOICE_TTS_MODEL) { $env:OMNIVOICE_TTS_MODEL = "k2-fsa/OmniVoic
 if (-not $env:OMNIVOICE_TTS_HOST) { $env:OMNIVOICE_TTS_HOST = "127.0.0.1" }
 if (-not $env:OMNIVOICE_TTS_PORT) { $env:OMNIVOICE_TTS_PORT = "8100" }
 if (-not $env:OMNIVOICE_TTS_NUM_STEPS) { $env:OMNIVOICE_TTS_NUM_STEPS = "16" }
+if (-not $env:OMNIVOICE_ASR_MODEL) { $env:OMNIVOICE_ASR_MODEL = "openai/whisper-large-v3-turbo" }
+if (-not $env:OMNIVOICE_ASR_DEVICE) { $env:OMNIVOICE_ASR_DEVICE = "cpu" }
 
 & $python (Join-Path $PSScriptRoot "omnivoice_tts_server.py")

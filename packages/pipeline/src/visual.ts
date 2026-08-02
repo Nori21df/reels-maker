@@ -39,7 +39,7 @@ export class VisualGenerationService {
     if (!scenes.length) throw new DomainError("SCENES_REQUIRED", "A scene plan is required before visual generation");
     const prefix = buildVisualStylePrefix(project.series);
     const existing = await db.asset.findMany({ where: { videoProjectId, revision: project.revision, type: "scene-image", active: true } });
-    if (["VISUALS_READY", "GENERATING_VOICE", "VOICE_READY"].includes(project.status) && existing.length === scenes.length) return project;
+    if (["VISUALS_READY", "GENERATING_VOICE", "VOICE_READY", "GENERATING_SUBTITLES", "SUBTITLES_READY"].includes(project.status) && existing.length === scenes.length) return project;
     const existingIndexes = new Set(existing.map((asset) => asset.lineageKey).filter(Boolean));
     const reusedIndexes = new Set<number>();
 
@@ -67,7 +67,11 @@ export class VisualGenerationService {
       const complete = readyIndexes.size === scenes.length;
       const voice = await tx.pipelineDependency.findUnique({ where: { videoProjectId_revision_key: { videoProjectId, revision: project.revision, key: "voice-track" } } });
       const voiceReady = voice?.state === "READY";
-      const updated = await tx.videoProject.update({ where: { id: videoProjectId }, data: { visualStylePrefix: prefix, status: complete ? (voiceReady ? "VOICE_READY" : "VISUALS_READY") : "GENERATING_VISUALS", currentStage: complete ? (voiceReady ? "VOICE_READY" : "VISUALS_READY") : "VISUALS", progress: complete ? (voiceReady ? 65 : 50) : 35, errorCode: null, errorMessage: null } });
+      const subtitles = await tx.pipelineDependency.findUnique({ where: { videoProjectId_revision_key: { videoProjectId, revision: project.revision, key: "subtitles" } } });
+      const subtitlesReady = subtitles?.state === "READY";
+      const readyStatus = subtitlesReady ? "SUBTITLES_READY" : voiceReady ? "VOICE_READY" : "VISUALS_READY";
+      const readyProgress = subtitlesReady ? 75 : voiceReady ? 65 : 50;
+      const updated = await tx.videoProject.update({ where: { id: videoProjectId }, data: { visualStylePrefix: prefix, status: complete ? readyStatus : "GENERATING_VISUALS", currentStage: complete ? readyStatus : "VISUALS", progress: complete ? readyProgress : 35, errorCode: null, errorMessage: null } });
       const event = await tx.pipelineEvent.create({ data: { videoProjectId, stage: "VISUALS", eventType: complete ? "visuals.completed" : "visuals.started", progress: updated.progress, message: complete ? `${scenes.length} visuals ready` : `${scenes.length - readyIndexes.size} visual jobs queued`, metadata: { revision: project.revision, sceneCount: scenes.length, reused: reusedIndexes.size } } });
       return { project: updated, event: mapEvent(event) };
     });
@@ -118,6 +122,7 @@ export class VisualGenerationService {
       if (!scenes.some((scene) => scene.sceneIndex === targetIndex)) throw new DomainError("SCENE_NOT_FOUND", "Scene was not found");
       const assets = await tx.asset.findMany({ where: { videoProjectId, revision: project.revision, type: "scene-image", active: true } });
       const voiceTrack = await tx.voiceTrack.findUnique({ where: { videoProjectId_revision: { videoProjectId, revision: project.revision } }, include: { asset: true } });
+      const subtitleTrack = await tx.subtitleTrack.findFirst({ where: { videoProjectId, revision: project.revision, active: true }, include: { asset: true, cues: { orderBy: { cueIndex: "asc" } } } });
       const revision = project.revision + 1;
       const sceneMap = new Map<number, string>();
       const clonedAssetIds = new Map<number, string>();
@@ -138,6 +143,11 @@ export class VisualGenerationService {
         const voiceAsset = await tx.asset.create({ data: { videoProjectId, parentAssetId: voiceTrack.asset.id, lineageKey: voiceTrack.asset.lineageKey, source: "reused", type: voiceTrack.asset.type, lifecycle: voiceTrack.asset.lifecycle, provider: voiceTrack.asset.provider, objectKey: voiceTrack.asset.objectKey, mimeType: voiceTrack.asset.mimeType, hash: voiceTrack.asset.hash, sizeBytes: voiceTrack.asset.sizeBytes, version: voiceTrack.asset.version, revision, active: true, metadata: voiceTrack.asset.metadata as Prisma.InputJsonValue | undefined } });
         await tx.voiceTrack.create({ data: { videoProjectId, assetId: voiceAsset.id, provider: voiceTrack.provider, model: voiceTrack.model, voiceId: voiceTrack.voiceId, durationMs: voiceTrack.durationMs, sampleRate: voiceTrack.sampleRate, channels: voiceTrack.channels, revision, version: voiceTrack.version, active: true, metadata: voiceTrack.metadata as Prisma.InputJsonValue | undefined } });
         await tx.pipelineDependency.create({ data: { videoProjectId, revision, key: "voice-track", state: "READY", assetId: voiceAsset.id } });
+      }
+      if (subtitleTrack) {
+        const subtitleAsset = await tx.asset.create({ data: { videoProjectId, parentAssetId: subtitleTrack.asset.id, lineageKey: subtitleTrack.asset.lineageKey, source: "reused", type: subtitleTrack.asset.type, lifecycle: subtitleTrack.asset.lifecycle, provider: subtitleTrack.asset.provider, objectKey: subtitleTrack.asset.objectKey, mimeType: subtitleTrack.asset.mimeType, hash: subtitleTrack.asset.hash, sizeBytes: subtitleTrack.asset.sizeBytes, version: subtitleTrack.asset.version, revision, active: true, metadata: subtitleTrack.asset.metadata as Prisma.InputJsonValue | undefined } });
+        await tx.subtitleTrack.create({ data: { videoProjectId, assetId: subtitleAsset.id, provider: subtitleTrack.provider, model: subtitleTrack.model, format: subtitleTrack.format, preset: subtitleTrack.preset, durationMs: subtitleTrack.durationMs, revision, version: subtitleTrack.version, active: true, metadata: subtitleTrack.metadata as Prisma.InputJsonValue | undefined, cues: { create: subtitleTrack.cues.map((cue) => ({ videoProjectId, revision, cueIndex: cue.cueIndex, startMs: cue.startMs, endMs: cue.endMs, text: cue.text, wordData: cue.wordData as Prisma.InputJsonValue | undefined })) } } });
+        await tx.pipelineDependency.create({ data: { videoProjectId, revision, key: "subtitles", state: "READY", assetId: subtitleAsset.id } });
       }
       const updated = await tx.videoProject.update({ where: { id: videoProjectId }, data: { revision, status: "GENERATING_VISUALS", currentStage: `VISUAL_${targetIndex + 1}`, progress: 35, errorCode: null, errorMessage: null } });
       const event = mapEvent(await tx.pipelineEvent.create({ data: { videoProjectId, stage: "VISUALS", eventType, progress: 35, metadata: { revision, sceneIndex: targetIndex } } }));
@@ -170,8 +180,11 @@ export class VisualAssetWriter {
       const complete = dependencies.length > 0 && ready === dependencies.length;
       const voice = await tx.pipelineDependency.findUnique({ where: { videoProjectId_revision_key: { videoProjectId: input.videoProjectId, revision: input.revision, key: "voice-track" } } });
       const voiceReady = voice?.state === "READY";
-      const progress = complete ? (voiceReady ? 65 : 50) : 35 + Math.round(15 * ready / Math.max(1, dependencies.length));
-      await tx.videoProject.update({ where: { id: input.videoProjectId }, data: { status: complete ? (voiceReady ? "VOICE_READY" : "VISUALS_READY") : "GENERATING_VISUALS", currentStage: complete ? (voiceReady ? "VOICE_READY" : "VISUALS_READY") : "VISUALS", progress } });
+      const subtitles = await tx.pipelineDependency.findUnique({ where: { videoProjectId_revision_key: { videoProjectId: input.videoProjectId, revision: input.revision, key: "subtitles" } } });
+      const subtitlesReady = subtitles?.state === "READY";
+      const readyStatus = subtitlesReady ? "SUBTITLES_READY" : voiceReady ? "VOICE_READY" : "VISUALS_READY";
+      const progress = complete ? (subtitlesReady ? 75 : voiceReady ? 65 : 50) : 35 + Math.round(15 * ready / Math.max(1, dependencies.length));
+      await tx.videoProject.update({ where: { id: input.videoProjectId }, data: { status: complete ? readyStatus : "GENERATING_VISUALS", currentStage: complete ? readyStatus : "VISUALS", progress } });
       const event = mapEvent(await tx.pipelineEvent.create({ data: { videoProjectId: input.videoProjectId, stage: "VISUALS", eventType: complete ? "visuals.completed" : "visual.completed", progress, message: complete ? `${ready} visuals ready` : `Scene ${input.sceneIndex + 1} visual ready`, metadata: { revision: input.revision, sceneIndex: input.sceneIndex, assetId: asset.id, version } } }));
       return { asset, event };
     });
