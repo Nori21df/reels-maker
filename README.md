@@ -23,7 +23,7 @@ Production-oriented AI short-video automation platform. Phase 4 turns authentica
 - consistent 9:16 visual prompting, deterministic local WebP generation, and per-scene image jobs
 - versioned visual assets in local or S3-compatible storage, authenticated previews, and storage usage records
 - targeted image regeneration, current-revision removal, and validated JPEG/PNG/WebP replacement uploads normalized to 1080×1920
-- whole-script TTS through the AI Router with a deterministic mock, free Windows SAPI, and optional OpenAI adapter
+- whole-script TTS through the AI Router with local Qwen3-TTS, free Windows SAPI fallback, a deterministic mock, and optional OpenAI adapter
 - immutable/versioned `VoiceTrack` assets normalized by FFmpeg to browser-playable mono 48 kHz WAV
 - authenticated audio preview, byte-range delivery, retry-safe jobs, and TTS usage in audio seconds
 
@@ -34,6 +34,7 @@ Production-oriented AI short-video automation platform. Phase 4 turns authentica
 - PostgreSQL 17 or newer
 - Redis 7-compatible service; Memurai Developer is supported on Windows
 - FFmpeg and ffprobe available on `PATH` (or configured with `FFMPEG_PATH` and `FFPROBE_PATH`)
+- NVIDIA GPU with about 4 GB or more VRAM for local Qwen3-TTS (CPU mode is supported but slow)
 
 Phase 4 uses FFmpeg only for narration normalization and validation. Full video rendering remains Phase 6.
 
@@ -81,12 +82,23 @@ pnpm build
 
 Run one worker pool independently with `pnpm worker:generation`, `pnpm worker:render`, `pnpm worker:publish`, or `pnpm worker:analytics`.
 
-After updating to Phase 4, restart any already-running worker so it loads the voice processor. Windows uses its native free speech engine by default; other platforms fall back to the deterministic mock:
+For free local neural narration, install the isolated Qwen3-TTS runtime once. It uses Python 3.12 and stores its environment and downloaded model under `%LOCALAPPDATA%\Faceless\qwen-tts`, outside the repository:
+
+```powershell
+pnpm tts:qwen:setup
+pnpm tts:qwen
+```
+
+Leave the Qwen service running, then restart any already-running worker in another terminal. Qwen is primary and Windows SAPI is the automatic fallback if the local service is unavailable:
+
+The Qwen3-TTS code and released model are Apache-2.0 licensed; local inference has no per-request API charge. See the [official Qwen3-TTS repository](https://github.com/QwenLM/Qwen3-TTS).
 
 ```env
 AI_LLM_PROVIDER=mock
 AI_IMAGE_PROVIDER=mock
-AI_TTS_PROVIDER=windows-sapi
+AI_TTS_PROVIDER=qwen-local
+QWEN_TTS_URL=http://127.0.0.1:8100
+QWEN_TTS_MODEL=Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice
 MOCK_AI=true
 ```
 
@@ -98,7 +110,7 @@ PostgreSQL stores metadata and durable lifecycle state. Media bytes always pass 
 
 ## Development without paid services
 
-`AI_LLM_PROVIDER=mock` and `AI_IMAGE_PROVIDER=mock` are the defaults. On Windows, `AI_TTS_PROVIDER=windows-sapi` provides real offline narration without an API key; `mock` remains available everywhere. Run `pnpm test:phase4:smoke` to verify the complete visual/voice revision lifecycle against PostgreSQL and isolated local object storage; test records and files are automatically cleaned up.
+`AI_LLM_PROVIDER=mock` and `AI_IMAGE_PROVIDER=mock` are the defaults. On Windows, `AI_TTS_PROVIDER=qwen-local` provides neural offline narration without an API key after the model is downloaded; `windows-sapi` and `mock` remain available. Qwen3-TTS supports English, Chinese, French, German, Italian, Japanese, Korean, Portuguese, Russian, and Spanish; this local integration intentionally does not target Vietnamese. Run `pnpm test:phase4:smoke` to verify the complete visual/voice revision lifecycle against PostgreSQL and isolated local object storage; test records and files are automatically cleaned up.
 
 ## Current boundary
 
