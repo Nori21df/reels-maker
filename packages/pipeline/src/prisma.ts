@@ -1,7 +1,7 @@
 import { Prisma, type AssetLifecycle } from "@faceless/prisma-phase4";
 import { db, PrismaUsageLedger } from "@faceless/db";
 import type { QueueBroker } from "@faceless/queue";
-import { createManifest, type RenderManifestData } from "@faceless/renderer";
+import { createManifest, PHASE6_RENDERER_VERSION, type RenderManifestData } from "@faceless/renderer";
 import type { SocialAccountCredentials, SocialProviderRegistry } from "@faceless/social";
 import type { StorageProvider } from "@faceless/storage";
 import { DomainError, type PipelineEvent } from "@faceless/shared";
@@ -34,21 +34,26 @@ export class PrismaRenderCoordinator {
   constructor(private readonly queues: QueueBroker) {}
 
   async enqueueIfReady(data: RenderManifestData) {
-    const rendererVersion = "phase0";
+    const rendererVersion = PHASE6_RENDERER_VERSION;
     const immutable = createManifest(data, rendererVersion);
     const jobId = `render:${data.videoProjectId}:${data.revision}`;
     const row = await db.$transaction(async (tx) => {
-      const project = await tx.videoProject.findUniqueOrThrow({ where: { id: data.videoProjectId }, select: { revision: true } });
+      const project = await tx.videoProject.findUniqueOrThrow({ where: { id: data.videoProjectId }, select: { revision: true, status: true } });
       if (project.revision !== data.revision) throw new DomainError("STALE_REVISION", "Render request belongs to a stale revision");
-      const dependencies = await tx.pipelineDependency.findMany({ where: { videoProjectId: data.videoProjectId, revision: data.revision } });
-      if (!dependencies.length || dependencies.some((item) => item.state !== "READY")) return null;
+      if (project.status === "READY") return null;
+      const requiredAssetIds = new Set([data.voiceAssetId, data.subtitleAssetId, ...data.scenes.map((scene) => scene.imageAssetId)]);
+      const dependencies = await tx.pipelineDependency.findMany({ where: { videoProjectId: data.videoProjectId, revision: data.revision, assetId: { in: [...requiredAssetIds] } } });
+      const readyAssetIds = new Set(dependencies.filter((item) => item.state === "READY").map((item) => item.assetId));
+      if ([...requiredAssetIds].some((assetId) => !readyAssetIds.has(assetId))) return null;
       const manifest = await tx.renderManifest.upsert({
         where: { videoProjectId_revision: { videoProjectId: data.videoProjectId, revision: data.revision } },
         create: { videoProjectId: data.videoProjectId, revision: data.revision, manifest: data as unknown as Prisma.InputJsonValue, manifestHash: immutable.manifestHash, rendererVersion },
         update: {},
       });
-      await tx.renderJob.upsert({ where: { id: jobId }, create: { id: jobId, videoProjectId: data.videoProjectId, renderManifestId: manifest.id, status: "QUEUED" }, update: {} });
-      await tx.videoProject.update({ where: { id: data.videoProjectId }, data: { status: "RENDER_QUEUED", currentStage: "RENDER_QUEUED" } });
+      if (manifest.manifestHash !== immutable.manifestHash) throw new DomainError("IMMUTABLE_MANIFEST_CONFLICT", "The current revision already has a different render manifest");
+      await tx.renderJob.upsert({ where: { id: jobId }, create: { id: jobId, videoProjectId: data.videoProjectId, renderManifestId: manifest.id, status: "QUEUED" }, update: { status: "QUEUED", progress: 0, errorCode: null, errorMessage: null, finishedAt: null } });
+      await tx.videoProject.update({ where: { id: data.videoProjectId }, data: { status: "RENDER_QUEUED", currentStage: "RENDER_QUEUED", progress: 76, errorCode: null, errorMessage: null } });
+      await tx.pipelineEvent.create({ data: { videoProjectId: data.videoProjectId, stage: "RENDER", eventType: "render.queued", progress: 76, message: "Immutable render manifest queued", metadata: { renderManifestId: manifest.id, manifestHash: immutable.manifestHash, rendererVersion } } });
       return manifest;
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     if (!row) return false;
@@ -67,7 +72,7 @@ export class PrismaRenderAssetWorker {
     const manifest = manifestRow.manifest as unknown as RenderManifestData;
     const project = await db.videoProject.findUniqueOrThrow({ where: { id: manifest.videoProjectId }, select: { revision: true } });
     if (project.revision !== manifest.revision) throw new DomainError("STALE_REVISION", "Render manifest is stale");
-    const assetIds = [...manifest.scenes.flatMap((scene) => [scene.imageAssetId, scene.audioAssetId].filter((id): id is string => Boolean(id))), manifest.subtitleAssetId, manifest.musicAssetId].filter((id): id is string => Boolean(id));
+    const assetIds = [manifest.voiceAssetId, ...manifest.scenes.flatMap((scene) => [scene.imageAssetId, scene.audioAssetId].filter((id): id is string => Boolean(id))), manifest.subtitleAssetId, manifest.musicAssetId].filter((id): id is string => Boolean(id));
     const assets = await db.asset.findMany({ where: { id: { in: assetIds }, revision: manifest.revision, active: true } });
     if (assets.length !== new Set(assetIds).size) throw new DomainError("MISSING_ASSET", "A mandatory manifest asset is missing");
     await Promise.all(assets.map((asset) => this.storage.getObject(asset.objectKey)));

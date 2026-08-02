@@ -55,6 +55,11 @@ export function SubtitleGenerationButton({ videoId, regenerate = false }: { vide
   return <ActionButton endpoint={`/api/videos/${videoId}/generate-subtitles`} label={regenerate ? "Realign subtitles" : "Generate subtitles"} onStarted={() => router.refresh()} />;
 }
 
+export function RenderVideoButton({ videoId }: { videoId: string }) {
+  const router = useRouter();
+  return <ActionButton endpoint={`/api/videos/${videoId}/render`} label="Render video" onStarted={() => router.refresh()} />;
+}
+
 export function SceneVisualControls({ videoId, sceneIndex, hasAsset }: { videoId: string; sceneIndex: number; hasAsset: boolean }) {
   const router = useRouter();
   const [uploading, setUploading] = useState(false);

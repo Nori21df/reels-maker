@@ -140,3 +140,4 @@ export * from "./generation";
 export * from "./visual";
 export * from "./voice";
 export * from "./subtitles";
+export * from "./render";

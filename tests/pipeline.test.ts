@@ -4,7 +4,7 @@ import { MemoryQueueBroker } from "@faceless/queue";
 import { MemoryPipelineEventStore } from "@faceless/db";
 import { DomainError } from "@faceless/shared";
 
-const renderData = { videoProjectId: "v1", revision: 1, scenes: [{ sceneId: "s1", imageAssetId: "a1", durationMs: 3000 }], renderSettings: { width: 1080, height: 1920, fps: 30 } };
+const renderData = { videoProjectId: "v1", revision: 1, voiceAssetId: "voice-1", subtitleAssetId: "subs-1", scenes: [{ sceneId: "s1", imageAssetId: "a1", durationMs: 3000 }], renderSettings: { width: 1080, height: 1920, fps: 30 } };
 
 describe("pipeline lifecycle", () => {
   it("fan-in prevents early rendering and concurrent completions enqueue exactly once", async () => {
@@ -49,4 +49,3 @@ describe("pipeline lifecycle", () => {
     expect(dlq.entries.map((item) => item.domain)).toEqual(["render", "generation", "analytics"]);
   });
 });
-

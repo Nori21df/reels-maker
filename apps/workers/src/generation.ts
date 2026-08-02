@@ -1,6 +1,6 @@
 import "./env";
 import { getConfig } from "@faceless/config";
-import { createConfiguredStorage, createConfiguredSubtitleAlignmentProvider, createGenerationRouter, GenerationJobProcessor, SubtitleGenerationService, SubtitleJobProcessor, VisualGenerationService, VisualJobProcessor, VoiceJobProcessor, type GenerationJobData, type SubtitleJobData, type VisualJobData, type VoiceJobData } from "@faceless/pipeline";
+import { createConfiguredStorage, createConfiguredSubtitleAlignmentProvider, createGenerationRouter, createVideoRenderService, GenerationJobProcessor, SubtitleGenerationService, SubtitleJobProcessor, VisualGenerationService, VisualJobProcessor, VoiceJobProcessor, type GenerationJobData, type SubtitleJobData, type VisualJobData, type VoiceJobData } from "@faceless/pipeline";
 import { BullQueueBroker, createWorker } from "@faceless/queue";
 import { logger } from "@faceless/shared";
 
@@ -10,6 +10,7 @@ const storage = createConfiguredStorage();
 const router = createGenerationRouter();
 const visuals = new VisualGenerationService(queues, storage);
 const subtitles = new SubtitleGenerationService(queues);
+const renders = createVideoRenderService(queues);
 const processor = new GenerationJobProcessor(router, queues, (data, reuseUnchanged) => visuals.start(data.userId, data.videoProjectId, { reuseUnchanged }).then(() => undefined));
 const visualProcessor = new VisualJobProcessor(router, storage);
 const voiceProcessor = new VoiceJobProcessor(router, storage, (data) => subtitles.start(data.userId, data.videoProjectId));
@@ -21,7 +22,7 @@ const worker = createWorker("generation", async (job) => {
     : job.name === "generate-voice"
       ? await voiceProcessor.process(job.data as VoiceJobData)
       : job.name === "generate-subtitles"
-        ? await subtitleProcessor.process(job.data as SubtitleJobData)
+        ? await subtitleProcessor.process(job.data as SubtitleJobData).then(async (result) => { const data = job.data as SubtitleJobData; await renders.start(data.userId, data.videoProjectId); return result; })
       : await processor.process(job.name, job.data as GenerationJobData);
   logger.info({ domain: "generation", jobId: job.id, jobName: job.name }, "job.complete");
   return result;

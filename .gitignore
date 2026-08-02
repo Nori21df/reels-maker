@@ -8,6 +8,7 @@ coverage/
 .env
 .env.local
 data/storage/
+data/memurai-*/
 *.log
 *.tsbuildinfo
 playwright-report/

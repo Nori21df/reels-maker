@@ -31,13 +31,14 @@ describe("shared object storage and render boundary", () => {
   });
 
   it("creates immutable manifest identity and rejects invalid timelines", () => {
-    const data = { videoProjectId: "v1", revision: 2, scenes: [{ sceneId: "s1", imageAssetId: "a1", durationMs: 4000 }], renderSettings: { width: 1080, height: 1920, fps: 30 } };
+    const data = { videoProjectId: "v1", revision: 2, voiceAssetId: "voice-1", subtitleAssetId: "subs-1", scenes: [{ sceneId: "s1", imageAssetId: "a1", durationMs: 4000 }], renderSettings: { width: 1080, height: 1920, fps: 30 } };
     expect(createManifest(data, "1.0").manifestHash).toHaveLength(64);
     expect(() => createManifest({ ...data, scenes: [] }, "1.0")).toThrowError(/invalid timeline/i);
   });
 
   it("returns a scene render cache hit for unchanged inputs", () => {
     const hash = sceneRenderHash({ sceneId: "s1", imageAssetId: "a1", durationMs: 4000, imageAssetHash: "abc", motion: "zoom" }, { width: 1080, height: 1920, fps: 30 }, "1");
+    expect(sceneRenderHash({ sceneId: "new-revision-scene", imageAssetId: "new-asset-row", durationMs: 4000, imageAssetHash: "abc", motion: "zoom" }, { width: 1080, height: 1920, fps: 30 }, "1")).toBe(hash);
     const cache = new SceneRenderCache();
     expect(cache.resolve(hash, () => "cache/s1.mp4").hit).toBe(false);
     expect(cache.resolve(hash, () => "wrong.mp4")).toEqual({ hit: true, objectKey: "cache/s1.mp4" });
@@ -50,4 +51,3 @@ describe("shared object storage and render boundary", () => {
     expect(policy.isRetryable("invalid_manifest")).toBe(false);
   });
 });
-

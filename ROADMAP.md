@@ -83,9 +83,20 @@ Exit gate: a complete visual revision can generate and play one normalized narra
 
 Exit gate: a current-revision voice track automatically produces validated word-level timing and a separate ASS layer, reaches `SUBTITLES_READY`, can realign to a new immutable version, and never substitutes uniform whole-track word division for missing alignment.
 
-## Phase 6 — Renderer milestone
+## Phase 6 — Renderer milestone (complete)
 
-FFmpeg 1080×1920/H.264/AAC pipeline, motion, transitions, audio ducking, subtitles, ffprobe validation, cached scene intermediates. Stop here until complete downloadable videos pass E2E.
+- [x] Immutable revision-bound manifest queued only by `renderManifestId`
+- [x] FFmpeg 1080×1920 at 30 fps with H.264 High Profile and AAC audio
+- [x] Ken Burns zoom/pan motion plus restrained crossfade transitions
+- [x] Narration loudness normalization and optional music sidechain ducking
+- [x] ASS subtitle burn-in as a separate render layer
+- [x] Content-hashed scene intermediates persisted as reusable cache assets
+- [x] Durable render progress, retry state, final asset metadata, and render DLQ capture
+- [x] FFprobe validation for dimensions, frame rate, duration, codecs, and audio stream
+- [x] Authenticated MP4 streaming, browser preview, byte ranges, and download
+- [x] Unit, production build, PostgreSQL/storage lifecycle, and real FFmpeg E2E checks
+
+Exit gate: a complete current revision automatically reaches `READY` with a validated downloadable vertical MP4. The Windows E2E fixture produced 37.267 seconds at 1080×1920/30 fps, H.264/AAC, with seven cached scene intermediates and an 8,045,280-byte final asset.
 
 ## Phases 7–14
 

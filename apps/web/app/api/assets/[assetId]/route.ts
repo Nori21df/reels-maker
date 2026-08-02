@@ -13,8 +13,9 @@ export async function GET(request: Request, context: { params: Promise<{ assetId
   if (!asset) return new Response("Not found", { status: 404 });
   const body = await storage.getObject(asset.objectKey).catch(() => null);
   if (!body) return new Response("Object not found", { status: 404 });
-  const common = { "Content-Type": asset.mimeType, ETag: `"${asset.hash}"`, "Cache-Control": "private, max-age=300", "Accept-Ranges": "bytes" };
-  const range = asset.mimeType.startsWith("audio/") ? request.headers.get("range")?.match(/^bytes=(\d+)-(\d*)$/) : null;
+  const download = new URL(request.url).searchParams.get("download") === "1";
+  const common = { "Content-Type": asset.mimeType, ETag: `"${asset.hash}"`, "Cache-Control": "private, max-age=300", "Accept-Ranges": "bytes", ...(download ? { "Content-Disposition": `attachment; filename="${asset.type === "final-video" ? "faceless-video.mp4" : "faceless-asset"}"` } : {}) };
+  const range = (asset.mimeType.startsWith("audio/") || asset.mimeType.startsWith("video/")) ? request.headers.get("range")?.match(/^bytes=(\d+)-(\d*)$/) : null;
   if (range) {
     const start = Number(range[1]);
     const requestedEnd = range[2] ? Number(range[2]) : body.byteLength - 1;

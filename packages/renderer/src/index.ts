@@ -5,18 +5,21 @@ export type RenderManifestData = {
   videoProjectId: string;
   revision: number;
   scenes: RenderScene[];
-  subtitleAssetId?: string;
+  voiceAssetId: string;
+  subtitleAssetId: string;
   musicAssetId?: string;
-  renderSettings: { width: number; height: number; fps: number };
+  renderSettings: { width: number; height: number; fps: number; crf?: number; preset?: string };
 };
 
 export function createManifest(data: RenderManifestData, rendererVersion: string) {
-  if (!data.scenes.length || data.scenes.some((scene) => scene.durationMs <= 0)) throw new DomainError("INVALID_RENDER_MANIFEST", "Manifest has an invalid timeline");
+  if (!data.voiceAssetId || !data.subtitleAssetId || !data.scenes.length || data.scenes.some((scene) => scene.durationMs <= 0)) throw new DomainError("INVALID_RENDER_MANIFEST", "Manifest has an invalid timeline or required asset");
+  if (data.renderSettings.width !== 1080 || data.renderSettings.height !== 1920 || data.renderSettings.fps !== 30) throw new DomainError("UNSUPPORTED_RENDER_PROFILE", "Phase 6 requires the 1080x1920 at 30 fps profile");
   return { ...data, rendererVersion, manifestHash: stableHash({ data, rendererVersion }) };
 }
 
 export function sceneRenderHash(input: RenderScene & { imageAssetHash: string; audioAssetHash?: string }, settings: RenderManifestData["renderSettings"], rendererVersion: string) {
-  return stableHash({ input, settings, rendererVersion });
+  const contentInputs = { imageAssetHash: input.imageAssetHash, audioAssetHash: input.audioAssetHash, durationMs: input.durationMs, crop: input.crop, motion: input.motion, transition: input.transition };
+  return stableHash({ input: contentInputs, settings, rendererVersion });
 }
 
 export class SceneRenderCache {
@@ -38,3 +41,4 @@ export class RenderExecutionPolicy {
 }
 
 export * from "./audio";
+export * from "./ffmpeg";
