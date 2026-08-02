@@ -26,6 +26,7 @@ export default async function VideoDetailPage({ params }: { params: Promise<{ id
   const isActive = generating.has(video.status);
   const assetByScene = new Map(assets.map((asset) => [asset.sceneId, asset]));
   const visualsReady = scenes.length > 0 && scenes.every((scene) => assetByScene.has(scene.id));
+  const canRequestVisuals = Boolean(video.script) && scenes.length > 0 && !visualsReady && !["GENERATING_TOPIC", "GENERATING_SCRIPT", "GENERATING_SCENES"].includes(video.status);
 
   return <>
     <VideoLiveRefresh videoId={video.id} active={isActive} />
@@ -33,7 +34,7 @@ export default async function VideoDetailPage({ params }: { params: Promise<{ id
       <Link href="/videos" className="inline-flex items-center gap-2 text-xs font-semibold text-[#8d9386] hover:text-[#d7ff62]"><ArrowLeft size={14} />All videos</Link>
       <div className="mt-5 flex flex-col gap-5 xl:flex-row xl:items-end xl:justify-between">
         <div className="min-w-0"><div className="flex flex-wrap items-center gap-3"><StatusPill status={video.status} /><span className="text-[10px] text-[#676d62]">{video.series.name} · revision {video.revision}</span></div><h1 className="display mt-4 text-3xl font-extrabold sm:text-5xl">{video.title}</h1><p className="mt-3 text-sm text-[#8d9386]">Stage {video.currentStage ?? "DRAFT"} · {video.progress}% complete</p></div>
-        <div className="flex flex-wrap gap-2"><VideoRegenerateActions videoId={video.id} />{video.status === "SCRIPT_READY" && <GenerateVisualsButton videoId={video.id} />}</div>
+        <div className="flex flex-wrap gap-2"><VideoRegenerateActions videoId={video.id} />{canRequestVisuals && <GenerateVisualsButton videoId={video.id} label={video.status === "GENERATING_VISUALS" ? "Retry missing visuals" : "Generate visuals"} />}</div>
       </div>
     </header>
 
@@ -52,13 +53,13 @@ export default async function VideoDetailPage({ params }: { params: Promise<{ id
         </section>
 
         <section className="panel p-6 sm:p-8">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between"><div className="flex items-center gap-3"><div className="grid size-9 place-items-center rounded-lg bg-[#1c2018] text-[#d7ff62]"><ListVideo size={16} /></div><div><p className="text-[10px] font-bold uppercase tracking-[.18em] text-[#747a6e]">Shot list</p><h2 className="display text-xl font-bold">Scenes & visuals</h2></div></div>{video.status === "SCRIPT_READY" && <GenerateVisualsButton videoId={video.id} />}</div>
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between"><div className="flex items-center gap-3"><div className="grid size-9 place-items-center rounded-lg bg-[#1c2018] text-[#d7ff62]"><ListVideo size={16} /></div><div><p className="text-[10px] font-bold uppercase tracking-[.18em] text-[#747a6e]">Shot list</p><h2 className="display text-xl font-bold">Scenes & visuals</h2></div></div>{canRequestVisuals && <GenerateVisualsButton videoId={video.id} label={video.status === "GENERATING_VISUALS" ? "Retry missing visuals" : "Generate visuals"} />}</div>
           {video.visualStylePrefix && <div className="mt-5 rounded-xl border border-[#272a22] bg-[#11130f] p-4"><p className="text-[10px] font-bold uppercase tracking-wider text-[#62685e]">Shared visual direction</p><p className="mt-2 text-xs leading-5 text-[#8d9386]">{video.visualStylePrefix}</p></div>}
           {scenes.length ? <div className="mt-6 space-y-4">{scenes.map((scene) => {
             const asset = assetByScene.get(scene.id);
             return <article key={scene.id} className="overflow-hidden rounded-xl border border-[#272a22] bg-[#11130f]"><div className="grid lg:grid-cols-[240px_1fr]">
               <div className="relative aspect-[9/16] min-h-72 overflow-hidden bg-[#1c2018]">{asset ? <Image src={`/api/assets/${asset.id}`} alt={`Generated visual for scene ${scene.sceneIndex + 1}`} fill unoptimized sizes="(max-width: 1024px) 100vw, 240px" className="object-cover" /> : <div className="absolute inset-0 grid place-items-center text-center text-[#62685e]"><div><ImageIcon size={26} className="mx-auto" /><p className="mt-2 text-[10px] font-bold uppercase tracking-wider">Visual pending</p></div></div>}{asset && <span className="absolute left-3 top-3 rounded-full bg-black/65 px-2 py-1 text-[9px] font-bold text-white backdrop-blur">v{asset.version} · {asset.source}</span>}</div>
-              <div className="p-5"><div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between"><div><p className="text-[10px] font-bold uppercase tracking-[.18em] text-[#d7ff62]">Scene {scene.sceneIndex + 1} · {Math.round(scene.durationMs / 1000)}s</p><p className="mt-3 text-sm leading-6 text-[#d8dcd1]">{scene.narration}</p></div><SceneRegenerateButton videoId={video.id} sceneIndex={scene.sceneIndex} /></div><div className="mt-4 border-t border-[#252820] pt-4"><p className="text-[10px] font-bold uppercase tracking-wider text-[#62685e]">Visual prompt</p><p className="mt-2 text-xs leading-5 text-[#8d9386]">{scene.visualPrompt}</p></div><div className="mt-5"><SceneVisualControls videoId={video.id} sceneIndex={scene.sceneIndex} /></div></div>
+              <div className="p-5"><div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between"><div><p className="text-[10px] font-bold uppercase tracking-[.18em] text-[#d7ff62]">Scene {scene.sceneIndex + 1} · {Math.round(scene.durationMs / 1000)}s</p><p className="mt-3 text-sm leading-6 text-[#d8dcd1]">{scene.narration}</p></div><SceneRegenerateButton videoId={video.id} sceneIndex={scene.sceneIndex} /></div><div className="mt-4 border-t border-[#252820] pt-4"><p className="text-[10px] font-bold uppercase tracking-wider text-[#62685e]">Visual prompt</p><p className="mt-2 text-xs leading-5 text-[#8d9386]">{scene.visualPrompt}</p></div><div className="mt-5"><SceneVisualControls videoId={video.id} sceneIndex={scene.sceneIndex} hasAsset={Boolean(asset)} /></div></div>
             </div></article>;
           })}</div> : <p className="mt-5 flex items-center gap-2 text-sm text-[#747a6e]">{isActive && <LoaderCircle size={15} className="animate-spin" />}Waiting for scene decomposition.</p>}
         </section>

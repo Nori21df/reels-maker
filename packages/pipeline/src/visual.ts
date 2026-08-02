@@ -37,9 +37,9 @@ export class VisualGenerationService {
     if (!project?.script) throw new DomainError("VIDEO_SCRIPT_REQUIRED", "A complete script is required before visual generation");
     const scenes = await db.scene.findMany({ where: { videoProjectId, revision: project.revision }, orderBy: { sceneIndex: "asc" } });
     if (!scenes.length) throw new DomainError("SCENES_REQUIRED", "A scene plan is required before visual generation");
-    if (["GENERATING_VISUALS", "VISUALS_READY"].includes(project.status) && project.visualStylePrefix) return project;
     const prefix = buildVisualStylePrefix(project.series);
     const existing = await db.asset.findMany({ where: { videoProjectId, revision: project.revision, type: "scene-image", active: true } });
+    if (project.status === "VISUALS_READY" && existing.length === scenes.length) return project;
     const existingIndexes = new Set(existing.map((asset) => asset.lineageKey).filter(Boolean));
     const reusedIndexes = new Set<number>();
 
@@ -91,6 +91,21 @@ export class VisualGenerationService {
     await publish(prepared.event);
     const processor = new VisualAssetWriter(this.storage);
     return processor.persist({ videoProjectId, revision: prepared.revision, userId, sceneIndex, output: { body: normalized, mimeType: "image/webp", width: 1080, height: 1920 }, provider: "manual-upload", source: "upload" });
+  }
+
+  async remove(userId: string, videoProjectId: string, sceneIndex: number) {
+    const current = await db.videoProject.findFirst({ where: { id: videoProjectId, series: { userId } }, select: { revision: true } });
+    if (!current) throw new DomainError("VIDEO_NOT_FOUND", "Video was not found");
+    const exists = await db.asset.count({ where: { videoProjectId, revision: current.revision, lineageKey: lineageKey(sceneIndex), type: "scene-image", active: true } });
+    if (!exists) throw new DomainError("VISUAL_NOT_FOUND", "This scene has no current image to remove");
+    const prepared = await this.prepareReplacementRevision(userId, videoProjectId, sceneIndex, "visual.removal-started");
+    const result = await db.$transaction(async (tx) => {
+      const project = await tx.videoProject.update({ where: { id: videoProjectId }, data: { status: "SCRIPT_READY", currentStage: "VISUAL_REQUIRED", progress: 35, errorCode: null, errorMessage: null } });
+      const event = mapEvent(await tx.pipelineEvent.create({ data: { videoProjectId, stage: "VISUALS", eventType: "visual.removed", progress: 35, message: `Scene ${sceneIndex + 1} image removed from the current revision`, metadata: { revision: prepared.revision, sceneIndex } } }));
+      return { project, event };
+    });
+    await publish(result.event);
+    return result.project;
   }
 
   private async prepareReplacementRevision(userId: string, videoProjectId: string, targetIndex: number, eventType: string) {

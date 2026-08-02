@@ -1,10 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { AIProviderRegistry } from "@faceless/ai";
 import { AnalyticsScheduler, AnalyticsWorker, PublishService } from "@faceless/pipeline";
-import { MemoryQueueBroker, queueNames } from "@faceless/queue";
+import { MemoryQueueBroker, queueNames, toBullJobId } from "@faceless/queue";
 import { MockSocialProvider, SocialProviderRegistry } from "@faceless/social";
 
 describe("social, publish, and analytics isolation", () => {
+  it("encodes logical deterministic IDs into BullMQ-safe custom IDs", () => {
+    expect(toBullJobId("visual:video-1:2:0")).not.toContain(":");
+    expect(toBullJobId("visual:video-1:2:0")).toBe(toBullJobId("visual:video-1:2:0"));
+    expect(toBullJobId("visual:video-1:2:0")).not.toBe(toBullJobId("visual:video-1:2:1"));
+  });
   it("keeps AI and social provider registries separate", () => {
     const ai = new AIProviderRegistry(); const social = new SocialProviderRegistry(); social.register(new MockSocialProvider());
     expect(ai).not.toBeInstanceOf(SocialProviderRegistry);
@@ -39,4 +44,3 @@ describe("social, publish, and analytics isolation", () => {
     expect(Object.values(queueNames)).toEqual(expect.arrayContaining(["generation-queue", "render-queue", "publish-queue", "analytics-queue", "generation-dlq", "render-dlq", "publish-dlq", "analytics-dlq"]));
   });
 });
-

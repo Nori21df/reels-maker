@@ -22,7 +22,7 @@ Production-oriented AI short-video automation platform. Phase 3 turns authentica
 - duplicate-aware topic history, revision-safe regeneration, live SSE progress, and durable AI usage records
 - consistent 9:16 visual prompting, deterministic local WebP generation, and per-scene image jobs
 - versioned visual assets in local or S3-compatible storage, authenticated previews, and storage usage records
-- targeted image regeneration plus validated JPEG/PNG/WebP replacement uploads normalized to 1080×1920
+- targeted image regeneration, current-revision removal, and validated JPEG/PNG/WebP replacement uploads normalized to 1080×1920
 
 ## Requirements
 

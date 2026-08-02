@@ -82,7 +82,9 @@ Business logic calls `AIRouter.execute(task)` only. The router filters registere
 
 Phase 3 registers an image capability independently from the LLM capability. `generate-visual` jobs combine a project-level visual style prefix with the scene prompt, request a portrait image through the router, write bytes through `StorageProvider`, then atomically persist an `Asset`, resolve the scene dependency, update progress, and emit SSE state. The free provider produces deterministic WebP fixtures; provider selection remains configuration-driven.
 
-Scene image lineages use `scene:{index}:image`. Regeneration creates a new project revision and a new asset version for only the selected lineage. Unchanged current assets receive revision-specific metadata rows pointing to the same immutable object, avoiding duplicate generation and storage. Uploads follow the same path after server-side MIME, size, decode, and 1080×1920 normalization checks.
+Scene image lineages use `scene:{index}:image`. Regeneration creates a new project revision and a new asset version for only the selected lineage. Unchanged current assets receive revision-specific metadata rows pointing to the same immutable object, avoiding duplicate generation and storage. Uploads follow the same path after server-side MIME, size, decode, and 1080×1920 normalization checks. Removing an image creates a revision with that lineage intentionally absent; historical objects remain immutable for audit and a missing-visual retry restores only that dependency.
+
+Logical deterministic job identities retain their readable colon-delimited architecture form. The BullMQ broker encodes those identities as base64url before using them as custom queue IDs because BullMQ reserves `:` in custom IDs.
 
 ## Revisions and invalidation
 

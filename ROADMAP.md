@@ -48,7 +48,7 @@ Exit gate: Series → Generate Video reaches `SCRIPT_READY` with a valid topic, 
 - [x] WebP assets in LocalStorageProvider or S3-compatible storage
 - [x] Authenticated image delivery without permanent public URLs
 - [x] Versioned per-scene regeneration with unaffected visual reuse
-- [x] Validated manual uploads normalized to 1080×1920
+- [x] Validated manual uploads, current-revision removal, and 1080×1920 normalization
 - [x] Visual previews, thumbnails, progress, events, and usage records
 - [x] Unit, production build, and PostgreSQL/object-storage smoke tests
 

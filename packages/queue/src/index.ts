@@ -9,6 +9,10 @@ export const queueNames = {
 export type QueueDomain = "generation" | "render" | "publish" | "analytics";
 export type QueueJob<T = unknown> = { id: string; name: string; data: T; attempts?: number };
 
+export function toBullJobId(id: string) {
+  return `faceless_${Buffer.from(id).toString("base64url")}`;
+}
+
 export interface QueueBroker {
   enqueue<T>(domain: QueueDomain, job: QueueJob<T>): Promise<boolean>;
   jobs(domain: QueueDomain): QueueJob[];
@@ -41,8 +45,9 @@ export class BullQueueBroker implements QueueBroker {
     };
   }
   async enqueue<T>(domain: QueueDomain, job: QueueJob<T>) {
-    const existing = await this.queues[domain].getJob(job.id); if (existing) return false;
-    const options: JobsOptions = { jobId: job.id, attempts: job.attempts ?? 3, backoff: { type: "exponential", delay: 1000 }, removeOnComplete: 1000 };
+    const jobId = toBullJobId(job.id);
+    const existing = await this.queues[domain].getJob(jobId); if (existing) return false;
+    const options: JobsOptions = { jobId, attempts: job.attempts ?? 3, backoff: { type: "exponential", delay: 1000 }, removeOnComplete: 1000 };
     await this.queues[domain].add(job.name, job.data, options); return true;
   }
   jobs(): QueueJob[] { throw new DomainError("UNSUPPORTED_OPERATION", "Bull broker inspection is async"); }

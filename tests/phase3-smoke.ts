@@ -56,7 +56,14 @@ async function main() {
     const uploaded = completed.assets.find((asset) => asset.lineageKey === "scene:1:image");
     const metadata = uploaded ? await sharp(await storage.getObject(uploaded.objectKey)).metadata() : null;
     if (completed.status !== "VISUALS_READY" || completed.revision !== 4 || completed.assets.length !== scenes.length || uploaded?.source !== "upload" || metadata?.width !== 1080 || metadata.height !== 1920 || firstSceneObject === undefined) throw new Error("Manual upload lifecycle failed");
-    console.log(JSON.stringify({ status: completed.status, revision: completed.revision, scenes: scenes.length, assets: completed.assets.length, uploaded: `${metadata.width}x${metadata.height}`, usageRecords: completed.usage.length, events: completed.events.length }));
+    await visuals.remove(user.id, project.id, 1);
+    const removed = await db.videoProject.findUniqueOrThrow({ where: { id: project.id }, include: { assets: { where: { revision: 5, type: "scene-image", active: true } } } });
+    if (removed.status !== "SCRIPT_READY" || removed.assets.length !== scenes.length - 1) throw new Error("Removing a current visual did not leave one explicit visual gap");
+    await visuals.start(user.id, project.id);
+    await visualProcessor.process({ videoProjectId: project.id, revision: 5, userId: user.id, sceneIndex: 1 });
+    const restored = await db.videoProject.findUniqueOrThrow({ where: { id: project.id }, include: { assets: { where: { revision: 5, type: "scene-image", active: true } }, usage: true, events: true } });
+    if (restored.status !== "VISUALS_READY" || restored.assets.length !== scenes.length || restored.assets.find((asset) => asset.lineageKey === "scene:1:image")?.version !== 3) throw new Error("Retrying a removed visual did not restore complete coverage");
+    console.log(JSON.stringify({ status: restored.status, revision: restored.revision, scenes: scenes.length, assets: restored.assets.length, uploaded: `${metadata.width}x${metadata.height}`, usageRecords: restored.usage.length, events: restored.events.length }));
   } finally {
     await db.user.delete({ where: { id: user.id } });
     await rm(root, { recursive: true, force: true });
