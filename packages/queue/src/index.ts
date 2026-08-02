@@ -32,6 +32,12 @@ export function redisConnection(url = process.env.REDIS_URL ?? "redis://localhos
   return new IORedis(url, { maxRetriesPerRequest: null });
 }
 
+export function redisSubscriberConnection(url = process.env.REDIS_URL ?? "redis://localhost:6379") {
+  const connection = new IORedis(url, { maxRetriesPerRequest: null, enableReadyCheck: false, autoResubscribe: true });
+  connection.on("error", () => undefined);
+  return connection;
+}
+
 export class BullQueueBroker implements QueueBroker {
   private readonly connection: IORedis;
   private readonly queues: Record<QueueDomain, Queue>;

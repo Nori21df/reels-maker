@@ -1,5 +1,5 @@
 import { db, PrismaPipelineEventStore } from "@faceless/db";
-import { redisConnection } from "@faceless/queue";
+import { redisSubscriberConnection } from "@faceless/queue";
 import { getApiUser } from "../../../../../lib/auth";
 
 export const runtime = "nodejs";
@@ -13,7 +13,7 @@ export async function GET(request: Request, context: { params: Promise<{ videoId
   if (!owned) return new Response("Not found", { status: 404 });
   const store = new PrismaPipelineEventStore();
   const encoder = new TextEncoder();
-  const subscriber = redisConnection();
+  const subscriber = redisSubscriberConnection();
   const stream = new ReadableStream({
     async start(controller) {
       const snapshot = await store.list(videoId);
