@@ -5,10 +5,10 @@ import type { AIProvider, AIRequest, AIResult } from "./index";
 export const voiceIds = ["narrator-male-warm", "narrator-female-clear", "narrator-male-deep"] as const;
 export type VoiceId = typeof voiceIds[number];
 
-export const voiceCatalog: Record<VoiceId, { label: string; openAIVoice: string; qwenSpeaker: string; instructions: string }> = {
-  "narrator-male-warm": { label: "Male · Warm narrator", openAIVoice: "cedar", qwenSpeaker: "Ryan", instructions: "Speak as a warm, confident documentary narrator with natural pacing and clear articulation." },
-  "narrator-female-clear": { label: "Female · Clear documentary", openAIVoice: "marin", qwenSpeaker: "Serena", instructions: "Speak as a clear, composed documentary narrator with precise articulation and a natural pace." },
-  "narrator-male-deep": { label: "Male · Deep cinematic", openAIVoice: "onyx", qwenSpeaker: "Aiden", instructions: "Speak in a deep cinematic narration style with measured pacing, restrained drama, and clear articulation." },
+export const voiceCatalog: Record<VoiceId, { label: string; openAIVoice: string; omniVoiceDesign: string; instructions: string }> = {
+  "narrator-male-warm": { label: "Male · Warm narrator", openAIVoice: "cedar", omniVoiceDesign: "male, young adult, low pitch, American accent", instructions: "Speak as a warm, confident documentary narrator with natural pacing and clear articulation." },
+  "narrator-female-clear": { label: "Female · Clear documentary", openAIVoice: "marin", omniVoiceDesign: "female, young adult, moderate pitch, American accent", instructions: "Speak as a clear, composed documentary narrator with precise articulation and a natural pace." },
+  "narrator-male-deep": { label: "Male · Deep cinematic", openAIVoice: "onyx", omniVoiceDesign: "male, middle-aged, very low pitch, American accent", instructions: "Speak in a deep cinematic narration style with measured pacing, restrained drama, and clear articulation." },
 };
 
 export const ttsInputSchema = z.object({
@@ -93,13 +93,13 @@ export class OpenAITTSProvider implements TTSProvider {
   }
 }
 
-export class QwenLocalTTSProvider implements TTSProvider {
-  readonly id = "qwen-local-tts";
+export class OmniVoiceLocalTTSProvider implements TTSProvider {
+  readonly id = "omnivoice-local-tts";
   readonly capability = "tts" as const;
 
   constructor(
     private readonly baseUrl = "http://127.0.0.1:8100",
-    private readonly model = "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice",
+    private readonly model = "k2-fsa/OmniVoice",
   ) {}
 
   async synthesize(input: TTSInput): Promise<AIResult<TTSOutput>> {
@@ -112,22 +112,21 @@ export class QwenLocalTTSProvider implements TTSProvider {
         body: JSON.stringify({
           text: parsed.narration,
           language: parsed.language,
-          speaker: voiceCatalog[parsed.voiceId].qwenSpeaker,
-          instruct: voiceCatalog[parsed.voiceId].instructions,
+          instruct: voiceCatalog[parsed.voiceId].omniVoiceDesign,
         }),
       });
     } catch (error) {
-      throw new DomainError("QWEN_TTS_UNAVAILABLE", `Cannot reach local Qwen3-TTS service at ${this.baseUrl}: ${error instanceof Error ? error.message : String(error)}`, "retryable");
+      throw new DomainError("OMNIVOICE_TTS_UNAVAILABLE", `Cannot reach local OmniVoice service at ${this.baseUrl}: ${error instanceof Error ? error.message : String(error)}`, "retryable");
     }
     if (!response.ok) {
       const message = await response.text();
       const retryable = response.status === 408 || response.status === 429 || response.status >= 500;
-      throw new DomainError("QWEN_TTS_FAILED", `Local Qwen3-TTS returned ${response.status}: ${message.slice(0, 500)}`, retryable ? "retryable" : "permanent");
+      throw new DomainError("OMNIVOICE_TTS_FAILED", `Local OmniVoice returned ${response.status}: ${message.slice(0, 500)}`, retryable ? "retryable" : "permanent");
     }
     const body = Buffer.from(await response.arrayBuffer());
-    if (body.subarray(0, 4).toString() !== "RIFF") throw new DomainError("QWEN_TTS_INVALID_AUDIO", "Local Qwen3-TTS returned invalid WAV audio", "retryable");
+    if (body.subarray(0, 4).toString() !== "RIFF") throw new DomainError("OMNIVOICE_TTS_INVALID_AUDIO", "Local OmniVoice returned invalid WAV audio", "retryable");
     const durationMs = Number(response.headers.get("X-Audio-Duration-Ms")) || estimateSpeechDurationMs(parsed.narration);
-    return { output: { body, mimeType: "audio/wav", durationMs }, model: response.headers.get("X-Qwen-Model") ?? this.model, usage: { quantity: durationMs / 1_000, unit: "AUDIO_SECOND", estimatedCostUsd: 0 } };
+    return { output: { body, mimeType: "audio/wav", durationMs }, model: response.headers.get("X-OmniVoice-Model") ?? this.model, usage: { quantity: durationMs / 1_000, unit: "AUDIO_SECOND", estimatedCostUsd: 0 } };
   }
 
   async execute<T>(request: AIRequest): Promise<AIResult<T>> {

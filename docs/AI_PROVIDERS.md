@@ -8,21 +8,23 @@ All AI work enters through `AIRouter`. Adapters register capabilities and metada
 |---|---|---|---|
 | LLM | OpenRouter Free Models Router with deterministic fallback | OpenAI Responses API | `TOKEN` |
 | Image | deterministic portrait WebP mock | later phase | `IMAGE` |
-| TTS | Local Qwen3-TTS 0.6B on Windows, deterministic mock elsewhere | OpenAI Audio speech | `AUDIO_SECOND` |
+| TTS | Local OmniVoice 0.6B on Windows, deterministic mock elsewhere | OpenAI Audio speech | `AUDIO_SECOND` |
 
 ## TTS configuration
 
 ```env
-AI_TTS_PROVIDER=qwen-local # mock | qwen-local | openai
-QWEN_TTS_URL=http://127.0.0.1:8100
-QWEN_TTS_MODEL=Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice
+AI_TTS_PROVIDER=omnivoice-local # mock | omnivoice-local | openai
+OMNIVOICE_TTS_URL=http://127.0.0.1:8100
+OMNIVOICE_TTS_MODEL=k2-fsa/OmniVoice
 OPENAI_API_KEY=
 OPENAI_TTS_MODEL=gpt-4o-mini-tts
 FFMPEG_PATH=ffmpeg
 FFPROBE_PATH=ffprobe
 ```
 
-`qwen-local` calls the native local service started by `pnpm tts:qwen`; the 0.6B CustomVoice model runs on the NVIDIA GPU, costs no API fees, and supports the project's English narration workflow. If Qwen is unavailable, the job follows the normal retry and DLQ policy. `mock` produces a deterministic audio fixture for development and CI. `openai` calls the server-side `/v1/audio/speech` endpoint and requires an API key. Provider output never becomes authoritative directly: the generation worker normalizes it to mono 48 kHz WAV, stores it through `StorageProvider`, then writes the `Asset` and `VoiceTrack` records.
+`omnivoice-local` calls the native local service started by `pnpm tts:omnivoice`; the 0.6B model runs on the NVIDIA GPU and costs no API fees. If OmniVoice is unavailable, the job follows the normal retry and DLQ policy. `mock` produces a deterministic audio fixture for development and CI. `openai` calls the server-side `/v1/audio/speech` endpoint and requires an API key. Provider output never becomes authoritative directly: the generation worker normalizes it to mono 48 kHz WAV, stores it through `StorageProvider`, then writes the `Asset` and `VoiceTrack` records.
+
+The OmniVoice package code is Apache-2.0, but the released pretrained model is CC-BY-NC. Do not use that model for commercial production without replacing it with a checkpoint whose license permits the intended use.
 
 The Series stores provider-neutral IDs (`narrator-male-warm`, `narrator-female-clear`, `narrator-male-deep`). Each adapter maps those IDs to an installed or hosted voice, keeping business state portable across providers.
 

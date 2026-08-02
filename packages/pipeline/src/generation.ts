@@ -10,7 +10,7 @@ import {
   OpenAIResponsesProvider,
   OpenRouterGenerationProvider,
   OpenAITTSProvider,
-  QwenLocalTTSProvider,
+  OmniVoiceLocalTTSProvider,
   buildScenePrompt,
   buildScriptPrompt,
   buildTopicPrompt,
@@ -65,8 +65,8 @@ export function createGenerationRouter() {
   if (config.AI_TTS_PROVIDER === "openai") {
     if (!config.OPENAI_API_KEY) throw new DomainError("OPENAI_API_KEY_REQUIRED", "AI_TTS_PROVIDER=openai requires OPENAI_API_KEY");
     registry.register({ provider: new OpenAITTSProvider(config.OPENAI_API_KEY, config.OPENAI_TTS_MODEL), enabled: true, priority: 1, models: [config.OPENAI_TTS_MODEL] });
-  } else if (config.AI_TTS_PROVIDER === "qwen-local") {
-    registry.register({ provider: new QwenLocalTTSProvider(config.QWEN_TTS_URL, config.QWEN_TTS_MODEL), enabled: true, priority: 1, models: [config.QWEN_TTS_MODEL] });
+  } else if (config.AI_TTS_PROVIDER === "omnivoice-local") {
+    registry.register({ provider: new OmniVoiceLocalTTSProvider(config.OMNIVOICE_TTS_URL, config.OMNIVOICE_TTS_MODEL), enabled: true, priority: 1, models: [config.OMNIVOICE_TTS_MODEL] });
   } else {
     registry.register({ provider: new DeterministicTTSProvider(), enabled: true, priority: 1, models: ["mock-narrator-v1"] });
   }

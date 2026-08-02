@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AIRouter, AIProviderRegistry, CircuitBreaker, DeterministicTTSProvider, MemoryQuotaTracker, OpenAITTSProvider, QwenLocalTTSProvider } from "@faceless/ai";
+import { AIRouter, AIProviderRegistry, CircuitBreaker, DeterministicTTSProvider, MemoryQuotaTracker, OmniVoiceLocalTTSProvider, OpenAITTSProvider } from "@faceless/ai";
 import { normalizeNarrationAudio } from "@faceless/renderer";
 import { MemoryUsageLedger } from "@faceless/shared";
 
@@ -38,15 +38,15 @@ describe("Phase 4 text to speech", () => {
     expect(body).toMatchObject({ model: "gpt-4o-mini-tts", voice: "cedar", response_format: "wav" });
   });
 
-  it("maps provider-neutral voices to the local Qwen3-TTS service", async () => {
+  it("maps provider-neutral voices to the local OmniVoice service", async () => {
     const wav = (await new DeterministicTTSProvider().synthesize(input)).output.body;
-    const fetchMock = vi.fn<(input: string | URL | Request, init?: RequestInit) => Promise<Response>>(async () => new Response(Uint8Array.from(wav).buffer, { status: 200, headers: { "Content-Type": "audio/wav", "X-Qwen-Model": "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice" } }));
+    const fetchMock = vi.fn<(input: string | URL | Request, init?: RequestInit) => Promise<Response>>(async () => new Response(Uint8Array.from(wav).buffer, { status: 200, headers: { "Content-Type": "audio/wav", "X-OmniVoice-Model": "k2-fsa/OmniVoice" } }));
     vi.stubGlobal("fetch", fetchMock);
-    const result = await new QwenLocalTTSProvider().synthesize(input);
-    expect(result.model).toBe("Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice");
+    const result = await new OmniVoiceLocalTTSProvider().synthesize(input);
+    expect(result.model).toBe("k2-fsa/OmniVoice");
     expect(result.usage.estimatedCostUsd).toBe(0);
     expect(fetchMock).toHaveBeenCalledWith("http://127.0.0.1:8100/synthesize", expect.objectContaining({ method: "POST" }));
     const body = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
-    expect(body).toMatchObject({ language: "English", speaker: "Ryan" });
+    expect(body).toMatchObject({ language: "English", instruct: "male, young adult, low pitch, American accent" });
   });
 });

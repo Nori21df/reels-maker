@@ -23,7 +23,7 @@ Production-oriented AI short-video automation platform. Phase 4 turns authentica
 - consistent 9:16 visual prompting, deterministic local WebP generation, and per-scene image jobs
 - versioned visual assets in local or S3-compatible storage, authenticated previews, and storage usage records
 - targeted image regeneration, current-revision removal, and validated JPEG/PNG/WebP replacement uploads normalized to 1080×1920
-- whole-script TTS through the AI Router with local Qwen3-TTS, a deterministic mock, and an optional OpenAI adapter
+- whole-script TTS through the AI Router with local OmniVoice, a deterministic mock, and an optional OpenAI adapter
 - immutable/versioned `VoiceTrack` assets normalized by FFmpeg to browser-playable mono 48 kHz WAV
 - authenticated audio preview, byte-range delivery, retry-safe jobs, and TTS usage in audio seconds
 
@@ -34,7 +34,7 @@ Production-oriented AI short-video automation platform. Phase 4 turns authentica
 - PostgreSQL 17 or newer
 - Redis 7-compatible service; Memurai Developer is supported on Windows
 - FFmpeg and ffprobe available on `PATH` (or configured with `FFMPEG_PATH` and `FFPROBE_PATH`)
-- NVIDIA GPU with about 4 GB or more VRAM for local Qwen3-TTS (CPU mode is supported but slow)
+- NVIDIA GPU with about 4 GB or more VRAM for local OmniVoice (CPU mode is supported but slow)
 
 Phase 4 uses FFmpeg only for narration normalization and validation. Full video rendering remains Phase 6.
 
@@ -82,25 +82,25 @@ pnpm build
 
 Run one worker pool independently with `pnpm worker:generation`, `pnpm worker:render`, `pnpm worker:publish`, or `pnpm worker:analytics`.
 
-For free local neural narration, install the isolated Qwen3-TTS runtime once. It uses Python 3.12 and stores its environment and downloaded model under `E:\Enless\.qwen-tts` (ignored by Git):
+For local neural narration, this Windows setup uses the existing OmniVoice environment under `E:\OmniVoice`. Validate it, then start the persistent local service:
 
 ```powershell
-pnpm tts:qwen:setup
-pnpm tts:qwen
+pnpm tts:omnivoice:check
+pnpm tts:omnivoice
 ```
 
-Leave the Qwen service running, then restart any already-running worker in another terminal. Qwen failures are surfaced to the job retry/DLQ flow instead of silently changing voices:
+Leave the OmniVoice service running, then restart any already-running worker in another terminal. OmniVoice failures are surfaced to the job retry/DLQ flow instead of silently changing voices:
 
-The Qwen3-TTS code and released model are Apache-2.0 licensed; local inference has no per-request API charge. See the [official Qwen3-TTS repository](https://github.com/QwenLM/Qwen3-TTS).
+OmniVoice local inference has no per-request API charge. Its code is Apache-2.0, while the released pretrained model is CC-BY-NC and therefore restricted to non-commercial use. See the [official OmniVoice repository](https://github.com/k2-fsa/OmniVoice).
 
 ```env
 AI_LLM_PROVIDER=openrouter
 AI_IMAGE_PROVIDER=mock
-AI_TTS_PROVIDER=qwen-local
+AI_TTS_PROVIDER=omnivoice-local
 OPENROUTER_API_KEY=
 OPENROUTER_MODEL=openrouter/free
-QWEN_TTS_URL=http://127.0.0.1:8100
-QWEN_TTS_MODEL=Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice
+OMNIVOICE_TTS_URL=http://127.0.0.1:8100
+OMNIVOICE_TTS_MODEL=k2-fsa/OmniVoice
 MOCK_AI=true
 ```
 
@@ -112,7 +112,7 @@ PostgreSQL stores metadata and durable lifecycle state. Media bytes always pass 
 
 ## Development without paid services
 
-The checked-in example selects `AI_LLM_PROVIDER=openrouter` with `OPENROUTER_MODEL=openrouter/free`; the schema-level fallback remains `mock` when no provider is configured. Images remain deterministic and free. On Windows, `AI_TTS_PROVIDER=qwen-local` provides neural offline narration without an API key after the model is downloaded; `mock` remains available for tests. Qwen3-TTS supports English, Chinese, French, German, Italian, Japanese, Korean, Portuguese, Russian, and Spanish; this local integration intentionally does not target Vietnamese. Run `pnpm test:phase4:smoke` to verify the complete visual/voice revision lifecycle against PostgreSQL and isolated local object storage; test records and files are automatically cleaned up.
+The checked-in example selects `AI_LLM_PROVIDER=openrouter` with `OPENROUTER_MODEL=openrouter/free`; the schema-level fallback remains `mock` when no provider is configured. Images remain deterministic and free. On Windows, `AI_TTS_PROVIDER=omnivoice-local` provides neural offline narration without an API key after the model is downloaded; `mock` remains available for tests. OmniVoice supports more than 600 languages and the current provider uses voice-design prompts for the three provider-neutral narrator choices. Run `pnpm test:phase4:smoke` to verify the complete visual/voice revision lifecycle against PostgreSQL and isolated local object storage; test records and files are automatically cleaned up.
 
 ## Current boundary
 
