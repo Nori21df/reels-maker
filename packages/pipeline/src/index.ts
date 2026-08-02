@@ -134,3 +134,5 @@ export class AnalyticsWorker {
     return analytics;
   }
 }
+
+export * from "./prisma";
