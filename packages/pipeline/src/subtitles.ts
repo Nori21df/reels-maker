@@ -151,8 +151,8 @@ export function generateAssSubtitles(cues: SubtitleCueData[]) {
   return `${header}\n${events.join("\n")}\n`;
 }
 
-export class OmniVoiceWhisperAlignmentProvider implements SubtitleAlignmentProvider {
-  readonly id = "omnivoice-whisper";
+export class FasterWhisperAlignmentProvider implements SubtitleAlignmentProvider {
+  readonly id = "faster-whisper-local";
   constructor(private readonly baseUrl: string, readonly model: string) {}
 
   async align(input: { audio: Buffer; transcript: string; language: string }) {
@@ -177,7 +177,7 @@ export class OmniVoiceWhisperAlignmentProvider implements SubtitleAlignmentProvi
 
 export function createConfiguredSubtitleAlignmentProvider() {
   const config = getConfig();
-  return new OmniVoiceWhisperAlignmentProvider(config.OMNIVOICE_TTS_URL, config.SUBTITLE_ALIGNMENT_MODEL);
+  return new FasterWhisperAlignmentProvider(config.SUBTITLE_ALIGNMENT_URL, config.SUBTITLE_ALIGNMENT_MODEL);
 }
 
 export class SubtitleGenerationService {

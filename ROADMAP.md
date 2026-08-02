@@ -72,7 +72,7 @@ Exit gate: a complete visual revision can generate and play one normalized narra
 ## Phase 5 — Subtitle timing (complete)
 
 - [x] Provider word timestamps are preferred when TTS exposes them
-- [x] Local Whisper word alignment fallback through the OmniVoice service
+- [x] Isolated faster-whisper CPU INT8 word alignment fallback
 - [x] Source-transcript reconciliation rejects low-confidence mismatches
 - [x] Durable revision/version-aware `SubtitleTrack` and `SubtitleCue` records
 - [x] Immutable ASS assets stored through `StorageProvider`
