@@ -203,3 +203,75 @@ export class OpenAIResponsesProvider implements AIProvider {
     };
   }
 }
+
+export class OpenRouterGenerationProvider implements AIProvider {
+  readonly id = "openrouter";
+  readonly capability = "llm" as const;
+
+  constructor(
+    private readonly apiKey: string,
+    private readonly model = "openrouter/free",
+    private readonly siteUrl = "http://localhost:3000",
+    private readonly appName = "Faceless Local",
+  ) {}
+
+  async execute<T>(request: AIRequest): Promise<AIResult<T>> {
+    const input = request.input as { prompt?: string; mode?: string };
+    if (!input.prompt) throw new DomainError("INVALID_AI_INPUT", "Generation prompt is missing");
+    const singleScene = request.task === "scene-generation" && input.mode === "single";
+    const schema = request.task === "topic-generation" ? jsonSchemas.topic : request.task === "script-generation" ? jsonSchemas.script : singleScene
+      ? jsonSchemas.scene
+      : { type: "object", additionalProperties: false, required: ["scenes"], properties: { scenes: { type: "array", minItems: 2, maxItems: 30, items: jsonSchemas.scene } } };
+    const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${this.apiKey}`,
+        "Content-Type": "application/json",
+        "HTTP-Referer": this.siteUrl,
+        "X-Title": this.appName,
+      },
+      body: JSON.stringify({
+        model: this.model,
+        messages: [
+          { role: "system", content: "You are the structured script engine for a short-video production system. Follow the requested language and return only schema-valid data." },
+          { role: "user", content: input.prompt },
+        ],
+        response_format: {
+          type: "json_schema",
+          json_schema: { name: `faceless_${request.task.replaceAll("-", "_")}_${stableHash(schema).slice(0, 8)}`, strict: true, schema },
+        },
+        provider: { require_parameters: true },
+      }),
+    });
+    const body = await response.json() as {
+      model?: string;
+      choices?: Array<{ message?: { content?: string | null } }>;
+      usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number };
+      error?: { message?: string };
+    };
+    if (!response.ok || body.error) {
+      const detail = body.error?.message ?? `HTTP ${response.status}`;
+      throw new DomainError("OPENROUTER_REQUEST_FAILED", `OpenRouter returned ${response.status}: ${detail.slice(0, 300)}`, response.status === 408 || response.status === 429 || response.status >= 500 ? "retryable" : "permanent");
+    }
+    const content = body.choices?.[0]?.message?.content;
+    if (!content) throw new DomainError("OPENROUTER_EMPTY_OUTPUT", "OpenRouter returned no structured output", "retryable");
+    let value: unknown;
+    try { value = JSON.parse(content); } catch { throw new DomainError("OPENROUTER_INVALID_JSON", "OpenRouter returned invalid JSON", "retryable"); }
+    const validator = request.task === "topic-generation" ? topicOutputSchema : request.task === "script-generation" ? scriptOutputSchema : singleScene ? sceneOutputSchema : scenePlanOutputSchema;
+    const parsed = validator.safeParse(value);
+    if (!parsed.success) throw new DomainError("OPENROUTER_SCHEMA_MISMATCH", parsed.error.message, "retryable");
+    const inputTokens = body.usage?.prompt_tokens ?? 0;
+    const outputTokens = body.usage?.completion_tokens ?? 0;
+    return {
+      output: parsed.data as T,
+      model: body.model ?? this.model,
+      usage: {
+        quantity: inputTokens + outputTokens,
+        unit: "TOKEN",
+        estimatedCostUsd: body.usage?.cost ?? 0,
+        inputTokens,
+        outputTokens,
+      },
+    };
+  }
+}

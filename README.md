@@ -18,7 +18,7 @@ Production-oriented AI short-video automation platform. Phase 4 turns authentica
 - PostgreSQL-backed dashboard totals and responsive Series workspace
 - complete dark/light themes with system preference detection and device-local persistence
 - structured topic, hook, narration, and scene-plan generation through the AI Router
-- deterministic free mock generation plus an optional OpenAI Responses API adapter
+- OpenRouter Free Models Router with deterministic fallback plus an optional OpenAI Responses API adapter
 - duplicate-aware topic history, revision-safe regeneration, live SSE progress, and durable AI usage records
 - consistent 9:16 visual prompting, deterministic local WebP generation, and per-scene image jobs
 - versioned visual assets in local or S3-compatible storage, authenticated previews, and storage usage records
@@ -82,7 +82,7 @@ pnpm build
 
 Run one worker pool independently with `pnpm worker:generation`, `pnpm worker:render`, `pnpm worker:publish`, or `pnpm worker:analytics`.
 
-For free local neural narration, install the isolated Qwen3-TTS runtime once. It uses Python 3.12 and stores its environment and downloaded model under `%LOCALAPPDATA%\Faceless\qwen-tts`, outside the repository:
+For free local neural narration, install the isolated Qwen3-TTS runtime once. It uses Python 3.12 and stores its environment and downloaded model under `E:\Enless\.qwen-tts` (ignored by Git):
 
 ```powershell
 pnpm tts:qwen:setup
@@ -94,15 +94,17 @@ Leave the Qwen service running, then restart any already-running worker in anoth
 The Qwen3-TTS code and released model are Apache-2.0 licensed; local inference has no per-request API charge. See the [official Qwen3-TTS repository](https://github.com/QwenLM/Qwen3-TTS).
 
 ```env
-AI_LLM_PROVIDER=mock
+AI_LLM_PROVIDER=openrouter
 AI_IMAGE_PROVIDER=mock
 AI_TTS_PROVIDER=qwen-local
+OPENROUTER_API_KEY=
+OPENROUTER_MODEL=openrouter/free
 QWEN_TTS_URL=http://127.0.0.1:8100
 QWEN_TTS_MODEL=Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice
 MOCK_AI=true
 ```
 
-To use OpenAI instead, set `AI_LLM_PROVIDER=openai` and/or `AI_TTS_PROVIDER=openai`, `OPENAI_API_KEY`, and optionally `OPENAI_MODEL` / `OPENAI_TTS_MODEL`. Text uses the Responses API; speech uses the Audio speech endpoint and is normalized before storage. Never expose the key to browser code.
+The local profile uses OpenRouter's `openrouter/free` route for structured topic, script, and scene generation. If its free quota or capacity is unavailable, generation falls back to the deterministic provider. To use OpenAI instead, set `AI_LLM_PROVIDER=openai` and/or `AI_TTS_PROVIDER=openai`, `OPENAI_API_KEY`, and optionally `OPENAI_MODEL` / `OPENAI_TTS_MODEL`. Never expose either provider key to browser code.
 
 ## Architecture notes
 
@@ -110,7 +112,7 @@ PostgreSQL stores metadata and durable lifecycle state. Media bytes always pass 
 
 ## Development without paid services
 
-`AI_LLM_PROVIDER=mock` and `AI_IMAGE_PROVIDER=mock` are the defaults. On Windows, `AI_TTS_PROVIDER=qwen-local` provides neural offline narration without an API key after the model is downloaded; `windows-sapi` and `mock` remain available. Qwen3-TTS supports English, Chinese, French, German, Italian, Japanese, Korean, Portuguese, Russian, and Spanish; this local integration intentionally does not target Vietnamese. Run `pnpm test:phase4:smoke` to verify the complete visual/voice revision lifecycle against PostgreSQL and isolated local object storage; test records and files are automatically cleaned up.
+The checked-in example selects `AI_LLM_PROVIDER=openrouter` with `OPENROUTER_MODEL=openrouter/free`; the schema-level fallback remains `mock` when no provider is configured. Images remain deterministic and free. On Windows, `AI_TTS_PROVIDER=qwen-local` provides neural offline narration without an API key after the model is downloaded; `windows-sapi` and `mock` remain available. Qwen3-TTS supports English, Chinese, French, German, Italian, Japanese, Korean, Portuguese, Russian, and Spanish; this local integration intentionally does not target Vietnamese. Run `pnpm test:phase4:smoke` to verify the complete visual/voice revision lifecycle against PostgreSQL and isolated local object storage; test records and files are automatically cleaned up.
 
 ## Current boundary
 

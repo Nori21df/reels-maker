@@ -8,6 +8,7 @@ import {
   DeterministicTTSProvider,
   MemoryQuotaTracker,
   OpenAIResponsesProvider,
+  OpenRouterGenerationProvider,
   OpenAITTSProvider,
   QwenLocalTTSProvider,
   WindowsSapiTTSProvider,
@@ -54,6 +55,10 @@ export function createGenerationRouter() {
       priority: 1,
       models: [config.OPENAI_MODEL],
     });
+  } else if (config.AI_LLM_PROVIDER === "openrouter") {
+    if (!config.OPENROUTER_API_KEY) throw new DomainError("OPENROUTER_API_KEY_REQUIRED", "AI_LLM_PROVIDER=openrouter requires OPENROUTER_API_KEY");
+    registry.register({ provider: new OpenRouterGenerationProvider(config.OPENROUTER_API_KEY, config.OPENROUTER_MODEL), enabled: true, priority: 1, models: [config.OPENROUTER_MODEL] });
+    registry.register({ provider: new DeterministicGenerationProvider(), enabled: true, priority: 2, models: ["mock-structured-v2"] });
   } else {
     registry.register({ provider: new DeterministicGenerationProvider(), enabled: true, priority: 1, models: ["mock-structured-v2"] });
   }

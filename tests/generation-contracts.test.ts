@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   DeterministicGenerationProvider,
+  OpenRouterGenerationProvider,
   buildScenePrompt,
   buildScriptPrompt,
   buildTopicPrompt,
@@ -17,6 +18,8 @@ const series = {
   targetDuration: 45,
   visualStyle: "cinematic archival illustration",
 };
+
+afterEach(() => vi.unstubAllGlobals());
 
 describe("Phase 2 structured generation", () => {
   it("puts the creative brief and duplicate history into the topic prompt", () => {
@@ -45,5 +48,17 @@ describe("Phase 2 structured generation", () => {
     const first = topicOutputSchema.parse((await provider.execute({ task: "topic-generation", input: { series, previousTopics: [], prompt: buildTopicPrompt(series, []) } })).output);
     const second = topicOutputSchema.parse((await provider.execute({ task: "topic-generation", input: { series, previousTopics: [first], prompt: buildTopicPrompt(series, [first]) } })).output);
     expect(second.title).not.toBe(first.title);
+  });
+
+  it("requests zero-cost structured output through OpenRouter", async () => {
+    const output = { title: "A forgotten bridge", angle: "The design choice nobody notices", summary: "A concise history topic with a concrete and useful angle for a short documentary." };
+    const fetchMock = vi.fn<(input: string | URL | Request, init?: RequestInit) => Promise<Response>>(async () => new Response(JSON.stringify({ model: "example/free-model:free", choices: [{ message: { content: JSON.stringify(output) } }], usage: { prompt_tokens: 100, completion_tokens: 40, cost: 0 } }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    const provider = new OpenRouterGenerationProvider("test-key");
+    const result = await provider.execute({ task: "topic-generation", input: { series, previousTopics: [], prompt: buildTopicPrompt(series, []) } });
+    expect(result).toMatchObject({ output, model: "example/free-model:free", usage: { quantity: 140, estimatedCostUsd: 0 } });
+    expect(fetchMock).toHaveBeenCalledWith("https://openrouter.ai/api/v1/chat/completions", expect.objectContaining({ method: "POST" }));
+    const request = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
+    expect(request).toMatchObject({ model: "openrouter/free", provider: { require_parameters: true }, response_format: { type: "json_schema", json_schema: { strict: true } } });
   });
 });

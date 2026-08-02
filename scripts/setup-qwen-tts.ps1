@@ -1,6 +1,7 @@
 $ErrorActionPreference = "Stop"
 
-$runtimeRoot = if ($env:QWEN_TTS_RUNTIME_ROOT) { $env:QWEN_TTS_RUNTIME_ROOT } else { Join-Path $env:LOCALAPPDATA "Faceless\qwen-tts" }
+$projectRoot = Split-Path -Parent $PSScriptRoot
+$runtimeRoot = if ($env:QWEN_TTS_RUNTIME_ROOT) { $env:QWEN_TTS_RUNTIME_ROOT } else { Join-Path $projectRoot ".qwen-tts" }
 $venvRoot = Join-Path $runtimeRoot "venv"
 $python = Join-Path $venvRoot "Scripts\python.exe"
 $uvCommand = Get-Command uv -ErrorAction SilentlyContinue

@@ -1,6 +1,7 @@
 $ErrorActionPreference = "Stop"
 
-$runtimeRoot = if ($env:QWEN_TTS_RUNTIME_ROOT) { $env:QWEN_TTS_RUNTIME_ROOT } else { Join-Path $env:LOCALAPPDATA "Faceless\qwen-tts" }
+$projectRoot = Split-Path -Parent $PSScriptRoot
+$runtimeRoot = if ($env:QWEN_TTS_RUNTIME_ROOT) { $env:QWEN_TTS_RUNTIME_ROOT } else { Join-Path $projectRoot ".qwen-tts" }
 $python = Join-Path $runtimeRoot "venv\Scripts\python.exe"
 if (-not (Test-Path -LiteralPath $python)) { throw "Qwen3-TTS runtime is missing. Run: pnpm tts:qwen:setup" }
 
