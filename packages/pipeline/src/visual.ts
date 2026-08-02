@@ -28,6 +28,12 @@ export function createConfiguredStorage(): StorageProvider {
 
 function dependencyKey(sceneIndex: number) { return `scene-visual:${sceneIndex}`; }
 function lineageKey(sceneIndex: number) { return `scene:${sceneIndex}:image`; }
+function isReusableVisualAsset(asset: { provider: string; metadata: Prisma.JsonValue | null }, expectedCloudflareModel: string) {
+  if (asset.provider === "mock-image") return false;
+  if (asset.provider !== "cloudflare-workers-ai") return true;
+  const metadata = asset.metadata && typeof asset.metadata === "object" && !Array.isArray(asset.metadata) ? asset.metadata as Record<string, Prisma.JsonValue> : undefined;
+  return metadata?.model === expectedCloudflareModel;
+}
 
 export class VisualGenerationService {
   constructor(private readonly queues: QueueBroker, private readonly storage: StorageProvider) {}
@@ -38,7 +44,8 @@ export class VisualGenerationService {
     const scenes = await db.scene.findMany({ where: { videoProjectId, revision: project.revision }, orderBy: { sceneIndex: "asc" } });
     if (!scenes.length) throw new DomainError("SCENES_REQUIRED", "A scene plan is required before visual generation");
     const prefix = buildVisualStylePrefix(project.series);
-    const existing = await db.asset.findMany({ where: { videoProjectId, revision: project.revision, type: "scene-image", active: true, provider: { not: "mock-image" } } });
+    const expectedCloudflareModel = getConfig().CLOUDFLARE_IMAGE_MODEL;
+    const existing = (await db.asset.findMany({ where: { videoProjectId, revision: project.revision, type: "scene-image", active: true } })).filter((asset) => isReusableVisualAsset(asset, expectedCloudflareModel));
     if (["VISUALS_READY", "GENERATING_VOICE", "VOICE_READY", "GENERATING_SUBTITLES", "SUBTITLES_READY"].includes(project.status) && existing.length === scenes.length) return project;
     const existingIndexes = new Set(existing.map((asset) => asset.lineageKey).filter(Boolean));
     const reusedIndexes = new Set<number>();
@@ -46,10 +53,11 @@ export class VisualGenerationService {
     if (options.reuseUnchanged && project.revision > 1) {
       const [priorScenes, priorAssets] = await Promise.all([
         db.scene.findMany({ where: { videoProjectId, revision: project.revision - 1 } }),
-        db.asset.findMany({ where: { videoProjectId, revision: project.revision - 1, type: "scene-image", active: true, provider: { not: "mock-image" } } }),
+        db.asset.findMany({ where: { videoProjectId, revision: project.revision - 1, type: "scene-image", active: true } }),
       ]);
+      const reusablePriorAssets = priorAssets.filter((asset) => isReusableVisualAsset(asset, expectedCloudflareModel));
       const priorSceneByIndex = new Map(priorScenes.map((scene) => [scene.sceneIndex, scene]));
-      const priorAssetByLineage = new Map(priorAssets.map((asset) => [asset.lineageKey, asset]));
+      const priorAssetByLineage = new Map(reusablePriorAssets.map((asset) => [asset.lineageKey, asset]));
       await db.$transaction(async (tx) => {
         for (const scene of scenes) {
           const priorScene = priorSceneByIndex.get(scene.sceneIndex);
@@ -123,6 +131,7 @@ export class VisualGenerationService {
       const scenes = await tx.scene.findMany({ where: { videoProjectId, revision: project.revision }, orderBy: { sceneIndex: "asc" } });
       if (!scenes.some((scene) => scene.sceneIndex === targetIndex)) throw new DomainError("SCENE_NOT_FOUND", "Scene was not found");
       const assets = await tx.asset.findMany({ where: { videoProjectId, revision: project.revision, type: "scene-image", active: true } });
+      const expectedCloudflareModel = getConfig().CLOUDFLARE_IMAGE_MODEL;
       const voiceTrack = await tx.voiceTrack.findUnique({ where: { videoProjectId_revision: { videoProjectId, revision: project.revision } }, include: { asset: true } });
       const subtitleTrack = await tx.subtitleTrack.findFirst({ where: { videoProjectId, revision: project.revision, active: true }, include: { asset: true, cues: { orderBy: { cueIndex: "asc" } } } });
       const revision = project.revision + 1;
@@ -136,7 +145,7 @@ export class VisualGenerationService {
       if (topic) await tx.topicHistory.create({ data: { seriesId: project.seriesId, videoProjectId, revision, title: topic.title, angle: topic.angle, summary: topic.summary } });
       for (const asset of assets) {
         const index = Number(asset.lineageKey?.split(":")[1]);
-        if (!Number.isInteger(index) || index === targetIndex || asset.provider === "mock-image") continue;
+        if (!Number.isInteger(index) || index === targetIndex || !isReusableVisualAsset(asset, expectedCloudflareModel)) continue;
         const cloned = await tx.asset.create({ data: { videoProjectId, sceneId: sceneMap.get(index), parentAssetId: asset.id, lineageKey: asset.lineageKey, source: "reused", type: asset.type, lifecycle: asset.lifecycle, provider: asset.provider, objectKey: asset.objectKey, mimeType: asset.mimeType, hash: asset.hash, sizeBytes: asset.sizeBytes, version: asset.version, revision, active: true, metadata: asset.metadata as Prisma.InputJsonValue | undefined } });
         clonedAssetIds.set(index, cloned.id);
       }
@@ -167,7 +176,7 @@ export class VisualGenerationService {
 export class VisualAssetWriter {
   constructor(private readonly storage: StorageProvider) {}
 
-  async persist(input: { videoProjectId: string; revision: number; userId: string; sceneIndex: number; output: ImageGenerationOutput; provider: string; source: string }) {
+  async persist(input: { videoProjectId: string; revision: number; userId: string; sceneIndex: number; output: ImageGenerationOutput; provider: string; source: string; model?: string }) {
     const project = await db.videoProject.findUniqueOrThrow({ where: { id: input.videoProjectId }, include: { series: true } });
     if (project.revision !== input.revision || project.series.userId !== input.userId) throw new DomainError("STALE_REVISION", "Visual result belongs to a stale revision");
     const scene = await db.scene.findUniqueOrThrow({ where: { videoProjectId_revision_sceneIndex: { videoProjectId: input.videoProjectId, revision: input.revision, sceneIndex: input.sceneIndex } } });
@@ -181,7 +190,7 @@ export class VisualAssetWriter {
       if (fresh.revision !== input.revision) throw new DomainError("STALE_REVISION", "Visual result belongs to a stale revision");
       const parent = await tx.asset.findFirst({ where: { videoProjectId: input.videoProjectId, lineageKey: lineage, active: true }, orderBy: { version: "desc" } });
       await tx.asset.updateMany({ where: { videoProjectId: input.videoProjectId, lineageKey: lineage, active: true }, data: { active: false } });
-      const asset = await tx.asset.create({ data: { videoProjectId: input.videoProjectId, sceneId: scene.id, parentAssetId: parent?.id, lineageKey: lineage, source: input.source, type: "scene-image", lifecycle: "SOURCE", provider: input.provider, objectKey: stored.key, mimeType: stored.contentType, hash: stored.hash, sizeBytes: stored.size, version, revision: input.revision, active: true, metadata: { width: input.output.width, height: input.output.height, sceneIndex: input.sceneIndex, prompt: input.output.revisedPrompt ?? scene.visualPrompt } } });
+      const asset = await tx.asset.create({ data: { videoProjectId: input.videoProjectId, sceneId: scene.id, parentAssetId: parent?.id, lineageKey: lineage, source: input.source, type: "scene-image", lifecycle: "SOURCE", provider: input.provider, objectKey: stored.key, mimeType: stored.contentType, hash: stored.hash, sizeBytes: stored.size, version, revision: input.revision, active: true, metadata: { width: input.output.width, height: input.output.height, sceneIndex: input.sceneIndex, prompt: input.output.revisedPrompt ?? scene.visualPrompt, model: input.model } } });
       await tx.pipelineDependency.upsert({ where: { videoProjectId_revision_key: { videoProjectId: input.videoProjectId, revision: input.revision, key: dependencyKey(input.sceneIndex) } }, create: { videoProjectId: input.videoProjectId, revision: input.revision, key: dependencyKey(input.sceneIndex), state: "READY", assetId: asset.id }, update: { state: "READY", assetId: asset.id } });
       const dependencies = await tx.pipelineDependency.findMany({ where: { videoProjectId: input.videoProjectId, revision: input.revision, key: { startsWith: "scene-visual:" } } });
       const ready = dependencies.filter((item) => item.state === "READY").length;
@@ -210,14 +219,14 @@ export class VisualJobProcessor {
     if (!project || project.series.userId !== data.userId) throw new DomainError("VIDEO_NOT_FOUND", "Video was not found");
     if (project.revision !== data.revision) throw new DomainError("STALE_REVISION", "Visual job belongs to a stale revision");
     const scene = await db.scene.findUniqueOrThrow({ where: { videoProjectId_revision_sceneIndex: { videoProjectId: data.videoProjectId, revision: data.revision, sceneIndex: data.sceneIndex } } });
-    const existing = await db.asset.findFirst({ where: { videoProjectId: data.videoProjectId, revision: data.revision, sceneId: scene.id, lineageKey: lineageKey(data.sceneIndex), active: true, provider: { not: "mock-image" } } });
-    if (existing) return existing;
+    const existing = await db.asset.findFirst({ where: { videoProjectId: data.videoProjectId, revision: data.revision, sceneId: scene.id, lineageKey: lineageKey(data.sceneIndex), active: true } });
+    if (existing && isReusableVisualAsset(existing, getConfig().CLOUDFLARE_IMAGE_MODEL)) return existing;
     await db.pipelineDependency.updateMany({ where: { videoProjectId: data.videoProjectId, revision: data.revision, key: dependencyKey(data.sceneIndex) }, data: { state: "RUNNING" } });
     const prefix = project.visualStylePrefix ?? buildVisualStylePrefix(project.series);
     const prompt = buildSceneImagePrompt(prefix, scene.visualPrompt, data.sceneIndex);
     try {
       const result = await this.router.execute<ImageGenerationOutput>({ task: "image-generation", input: { prompt, width: 1080, height: 1920, sceneIndex: data.sceneIndex }, userId: data.userId, seriesId: project.seriesId, videoProjectId: project.id });
-      return this.writer.persist({ videoProjectId: project.id, revision: data.revision, userId: data.userId, sceneIndex: data.sceneIndex, output: result.output, provider: result.provider ?? "unknown-image-provider", source: "generated" });
+      return this.writer.persist({ videoProjectId: project.id, revision: data.revision, userId: data.userId, sceneIndex: data.sceneIndex, output: result.output, provider: result.provider ?? "unknown-image-provider", source: "generated", model: result.model });
     } catch (error) {
       if (!(error instanceof DomainError && error.code === "STALE_REVISION")) await db.$transaction([db.pipelineDependency.updateMany({ where: { videoProjectId: data.videoProjectId, revision: data.revision, key: dependencyKey(data.sceneIndex) }, data: { state: "FAILED" } }), db.videoProject.updateMany({ where: { id: data.videoProjectId, revision: data.revision }, data: { status: "FAILED", errorCode: error instanceof DomainError ? error.code : "IMAGE_GENERATION_FAILED", errorMessage: error instanceof Error ? error.message : String(error) } })]);
       throw error;

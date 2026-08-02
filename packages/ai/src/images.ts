@@ -29,19 +29,17 @@ export function buildSceneImagePrompt(stylePrefix: string, scenePrompt: string, 
   return `${stylePrefix}. Scene ${sceneIndex + 1}: ${scenePrompt}. Preserve the same palette, rendering technique, lighting language, and character design across the complete scene set.`;
 }
 
-export class CloudflareFluxImageProvider implements AIProvider {
+export class CloudflareFlux2ImageProvider implements AIProvider {
   readonly id = "cloudflare-workers-ai";
   readonly capability = "image" as const;
 
   constructor(
     private readonly accountId: string,
     private readonly apiToken: string,
-    private readonly model = "@cf/black-forest-labs/flux-1-schnell",
-    private readonly steps = 4,
+    private readonly model = "@cf/black-forest-labs/flux-2-klein-9b",
     private readonly fetchImpl: FetchLike = fetch,
   ) {
     if (!accountId.trim() || !apiToken.trim()) throw new DomainError("CLOUDFLARE_IMAGE_CONFIG_REQUIRED", "Cloudflare account ID and API token are required");
-    if (!Number.isInteger(steps) || steps < 1 || steps > 8) throw new DomainError("CLOUDFLARE_IMAGE_STEPS_INVALID", "FLUX.1 Schnell steps must be between 1 and 8");
   }
 
   async execute<T>(request: AIRequest): Promise<AIResult<T>> {
@@ -49,15 +47,20 @@ export class CloudflareFluxImageProvider implements AIProvider {
     const input = imageGenerationInputSchema.parse(request.input);
     const prompt = input.prompt.slice(0, 2048);
     const seedHash = stableHash({ prompt, sceneIndex: input.sceneIndex });
-    const seed = (Number.parseInt(seedHash.slice(0, 8), 16) % 9_999_999_999) + 1;
+    const seed = (Number.parseInt(seedHash.slice(0, 8), 16) % 2_147_483_647) + 1;
+    const form = new FormData();
+    form.append("prompt", prompt);
+    form.append("width", String(input.width));
+    form.append("height", String(input.height));
+    form.append("seed", String(seed));
     let response: Response;
     try {
       response = await this.fetchImpl(
         `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(this.accountId)}/ai/run/${this.model}`,
         {
           method: "POST",
-          headers: { Authorization: `Bearer ${this.apiToken}`, "Content-Type": "application/json" },
-          body: JSON.stringify({ prompt, steps: this.steps, seed }),
+          headers: { Authorization: `Bearer ${this.apiToken}` },
+          body: form,
         },
       );
     } catch (error) {

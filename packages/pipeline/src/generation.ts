@@ -3,7 +3,7 @@ import {
   AIRouter,
   AIProviderRegistry,
   CircuitBreaker,
-  CloudflareFluxImageProvider,
+  CloudflareFlux2ImageProvider,
   DeterministicGenerationProvider,
   DeterministicTTSProvider,
   MemoryQuotaTracker,
@@ -63,7 +63,7 @@ export function createGenerationRouter() {
   }
   if (!config.CLOUDFLARE_ACCOUNT_ID || !config.CLOUDFLARE_API_KEY) throw new DomainError("CLOUDFLARE_IMAGE_CONFIG_REQUIRED", "Cloudflare visuals require CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_KEY");
   registry.register({
-    provider: new CloudflareFluxImageProvider(config.CLOUDFLARE_ACCOUNT_ID, config.CLOUDFLARE_API_KEY, config.CLOUDFLARE_IMAGE_MODEL, config.CLOUDFLARE_IMAGE_STEPS),
+    provider: new CloudflareFlux2ImageProvider(config.CLOUDFLARE_ACCOUNT_ID, config.CLOUDFLARE_API_KEY, config.CLOUDFLARE_IMAGE_MODEL),
     enabled: true,
     priority: 1,
     models: [config.CLOUDFLARE_IMAGE_MODEL],
