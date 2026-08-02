@@ -27,13 +27,14 @@ export class VoiceGenerationService {
   async start(userId: string, videoProjectId: string) {
     const project = await db.videoProject.findFirst({ where: { id: videoProjectId, series: { userId } }, include: { series: true } });
     if (!project?.script) throw new DomainError("VIDEO_SCRIPT_REQUIRED", "A complete script is required before narration generation");
-    const [scenes, visualCount, existing] = await Promise.all([
+    const [scenes, visualCount, existing, dependency] = await Promise.all([
       db.scene.findMany({ where: { videoProjectId, revision: project.revision } }),
       db.asset.count({ where: { videoProjectId, revision: project.revision, type: "scene-image", active: true } }),
       db.voiceTrack.findUnique({ where: { videoProjectId_revision: { videoProjectId, revision: project.revision } } }),
+      db.pipelineDependency.findUnique({ where: { videoProjectId_revision_key: { videoProjectId, revision: project.revision, key: voiceDependencyKey } } }),
     ]);
     if (!scenes.length || visualCount !== scenes.length) throw new DomainError("VISUALS_REQUIRED", "Complete every scene visual before generating narration");
-    if (existing) return project;
+    if (existing || dependency && ["PENDING", "RUNNING", "READY"].includes(dependency.state)) return project;
     const transition = await db.$transaction(async (tx) => {
       await tx.pipelineDependency.upsert({ where: { videoProjectId_revision_key: { videoProjectId, revision: project.revision, key: voiceDependencyKey } }, create: { videoProjectId, revision: project.revision, key: voiceDependencyKey, state: "PENDING" }, update: { state: "PENDING", assetId: null } });
       const updated = await tx.videoProject.update({ where: { id: videoProjectId }, data: { status: "GENERATING_VOICE", currentStage: "VOICE", progress: 50, errorCode: null, errorMessage: null } });

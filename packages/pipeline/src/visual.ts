@@ -9,6 +9,7 @@ import { DomainError, logger, type PipelineEvent } from "@faceless/shared";
 import { LocalStorageProvider, S3CompatibleStorageProvider, type StorageProvider } from "@faceless/storage";
 
 export type VisualJobData = { videoProjectId: string; revision: number; userId: string; sceneIndex: number };
+type VisualsCompleteHandler = (data: Omit<VisualJobData, "sceneIndex">) => Promise<unknown>;
 
 function mapEvent(row: { id: string; videoProjectId: string; stage: string; eventType: string; progress: number; message: string | null; metadata: Prisma.JsonValue | null; createdAt: Date }): PipelineEvent {
   return { id: row.id, videoProjectId: row.videoProjectId, stage: row.stage, type: row.eventType, progress: row.progress, message: row.message ?? undefined, metadata: row.metadata as Record<string, unknown> | undefined, createdAt: row.createdAt };
@@ -36,7 +37,7 @@ function isReusableVisualAsset(asset: { provider: string; metadata: Prisma.JsonV
 }
 
 export class VisualGenerationService {
-  constructor(private readonly queues: QueueBroker, private readonly storage: StorageProvider) {}
+  constructor(private readonly queues: QueueBroker, private readonly storage: StorageProvider, private readonly onComplete?: VisualsCompleteHandler) {}
 
   async start(userId: string, videoProjectId: string, options: { reuseUnchanged?: boolean } = {}) {
     const project = await db.videoProject.findFirst({ where: { id: videoProjectId, series: { userId } }, include: { series: true } });
@@ -46,7 +47,10 @@ export class VisualGenerationService {
     const prefix = buildVisualStylePrefix(project.series);
     const expectedCloudflareModel = getConfig().CLOUDFLARE_IMAGE_MODEL;
     const existing = (await db.asset.findMany({ where: { videoProjectId, revision: project.revision, type: "scene-image", active: true } })).filter((asset) => isReusableVisualAsset(asset, expectedCloudflareModel));
-    if (["VISUALS_READY", "GENERATING_VOICE", "VOICE_READY", "GENERATING_SUBTITLES", "SUBTITLES_READY"].includes(project.status) && existing.length === scenes.length) return project;
+    if (["VISUALS_READY", "GENERATING_VOICE", "VOICE_READY", "GENERATING_SUBTITLES", "SUBTITLES_READY"].includes(project.status) && existing.length === scenes.length) {
+      await this.onComplete?.({ videoProjectId, revision: project.revision, userId });
+      return project;
+    }
     const existingIndexes = new Set(existing.map((asset) => asset.lineageKey).filter(Boolean));
     const reusedIndexes = new Set<number>();
 
@@ -81,9 +85,10 @@ export class VisualGenerationService {
       const readyProgress = subtitlesReady ? 75 : voiceReady ? 65 : 50;
       const updated = await tx.videoProject.update({ where: { id: videoProjectId }, data: { visualStylePrefix: prefix, status: complete ? readyStatus : "GENERATING_VISUALS", currentStage: complete ? readyStatus : "VISUALS", progress: complete ? readyProgress : 35, errorCode: null, errorMessage: null } });
       const event = await tx.pipelineEvent.create({ data: { videoProjectId, stage: "VISUALS", eventType: complete ? "visuals.completed" : "visuals.started", progress: updated.progress, message: complete ? `${scenes.length} visuals ready` : `${scenes.length - readyIndexes.size} visual jobs queued`, metadata: { revision: project.revision, sceneCount: scenes.length, reused: reusedIndexes.size } } });
-      return { project: updated, event: mapEvent(event) };
+      return { project: updated, event: mapEvent(event), complete };
     });
     await publish(transition.event);
+    if (transition.complete) await this.onComplete?.({ videoProjectId, revision: project.revision, userId });
     for (const scene of scenes) if (!readyIndexes.has(scene.sceneIndex)) await this.queues.enqueue("generation", { id: `visual:${videoProjectId}:${project.revision}:${scene.sceneIndex}`, name: "generate-visual", data: { videoProjectId, revision: project.revision, userId, sceneIndex: scene.sceneIndex }, attempts: 3 });
     return transition.project;
   }
@@ -212,7 +217,13 @@ export class VisualAssetWriter {
 
 export class VisualJobProcessor {
   private readonly writer: VisualAssetWriter;
-  constructor(private readonly router: AIRouter, storage: StorageProvider) { this.writer = new VisualAssetWriter(storage); }
+  constructor(private readonly router: AIRouter, storage: StorageProvider, private readonly onComplete?: VisualsCompleteHandler) { this.writer = new VisualAssetWriter(storage); }
+
+  private async chainIfComplete(data: VisualJobData) {
+    if (!this.onComplete) return;
+    const dependencies = await db.pipelineDependency.findMany({ where: { videoProjectId: data.videoProjectId, revision: data.revision, key: { startsWith: "scene-visual:" } }, select: { state: true } });
+    if (dependencies.length > 0 && dependencies.every((item) => item.state === "READY")) await this.onComplete({ videoProjectId: data.videoProjectId, revision: data.revision, userId: data.userId });
+  }
 
   async process(data: VisualJobData) {
     const project = await db.videoProject.findUnique({ where: { id: data.videoProjectId }, include: { series: true } });
@@ -220,13 +231,18 @@ export class VisualJobProcessor {
     if (project.revision !== data.revision) throw new DomainError("STALE_REVISION", "Visual job belongs to a stale revision");
     const scene = await db.scene.findUniqueOrThrow({ where: { videoProjectId_revision_sceneIndex: { videoProjectId: data.videoProjectId, revision: data.revision, sceneIndex: data.sceneIndex } } });
     const existing = await db.asset.findFirst({ where: { videoProjectId: data.videoProjectId, revision: data.revision, sceneId: scene.id, lineageKey: lineageKey(data.sceneIndex), active: true } });
-    if (existing && isReusableVisualAsset(existing, getConfig().CLOUDFLARE_IMAGE_MODEL)) return existing;
+    if (existing && isReusableVisualAsset(existing, getConfig().CLOUDFLARE_IMAGE_MODEL)) {
+      await this.chainIfComplete(data);
+      return existing;
+    }
     await db.pipelineDependency.updateMany({ where: { videoProjectId: data.videoProjectId, revision: data.revision, key: dependencyKey(data.sceneIndex) }, data: { state: "RUNNING" } });
     const prefix = project.visualStylePrefix ?? buildVisualStylePrefix(project.series);
     const prompt = buildSceneImagePrompt(prefix, scene.visualPrompt, data.sceneIndex);
     try {
       const result = await this.router.execute<ImageGenerationOutput>({ task: "image-generation", input: { prompt, width: 1080, height: 1920, sceneIndex: data.sceneIndex }, userId: data.userId, seriesId: project.seriesId, videoProjectId: project.id });
-      return this.writer.persist({ videoProjectId: project.id, revision: data.revision, userId: data.userId, sceneIndex: data.sceneIndex, output: result.output, provider: result.provider ?? "unknown-image-provider", source: "generated", model: result.model });
+      const asset = await this.writer.persist({ videoProjectId: project.id, revision: data.revision, userId: data.userId, sceneIndex: data.sceneIndex, output: result.output, provider: result.provider ?? "unknown-image-provider", source: "generated", model: result.model });
+      await this.chainIfComplete(data);
+      return asset;
     } catch (error) {
       if (!(error instanceof DomainError && error.code === "STALE_REVISION")) await db.$transaction([db.pipelineDependency.updateMany({ where: { videoProjectId: data.videoProjectId, revision: data.revision, key: dependencyKey(data.sceneIndex) }, data: { state: "FAILED" } }), db.videoProject.updateMany({ where: { id: data.videoProjectId, revision: data.revision }, data: { status: "FAILED", errorCode: error instanceof DomainError ? error.code : "IMAGE_GENERATION_FAILED", errorMessage: error instanceof Error ? error.message : String(error) } })]);
       throw error;
