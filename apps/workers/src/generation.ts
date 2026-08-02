@@ -25,7 +25,8 @@ const worker = createWorker("generation", async (job) => {
         ? await subtitleProcessor.process(job.data as SubtitleJobData).then(async (result) => { const data = job.data as SubtitleJobData; await renders.start(data.userId, data.videoProjectId); return result; })
       : await processor.process(job.name, job.data as GenerationJobData);
   logger.info({ domain: "generation", jobId: job.id, jobName: job.name }, "job.complete");
-  return result;
+  void result;
+  return undefined;
 }, config.GENERATION_WORKER_CONCURRENCY, config.REDIS_URL);
 worker.on("failed", (job, error) => logger.error({ domain: "generation", jobId: job?.id, error: error.message }, "job.failure"));
 logger.info({ domain: "generation", concurrency: config.GENERATION_WORKER_CONCURRENCY, subtitlePreset: subtitlePresetVersion }, "worker.startup");

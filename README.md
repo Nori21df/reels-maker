@@ -117,7 +117,7 @@ SUBTITLE_ALIGNMENT_MODEL=small.en
 MOCK_AI=true
 ```
 
-The local profile uses OpenRouter's `openrouter/free` route for structured topic, script, and scene generation. Visuals use Cloudflare Workers AI with FLUX.1 Schnell, then normalize the returned image to a portrait WebP for the renderer. Cloudflare errors remain visible instead of silently substituting a mock visual; select `AI_IMAGE_PROVIDER=mock` explicitly for offline development. OpenRouter generation can still fall back to its deterministic provider. To use OpenAI instead, set `AI_LLM_PROVIDER=openai` and/or `AI_TTS_PROVIDER=openai`, `OPENAI_API_KEY`, and optionally `OPENAI_MODEL` / `OPENAI_TTS_MODEL`. Never expose provider keys to browser code.
+The local profile uses OpenRouter's `openrouter/free` route for structured topic, script, and scene generation. Visuals always use Cloudflare Workers AI with FLUX.1 Schnell, then normalize the returned image to a portrait WebP for the renderer. Mock image generation is not registered, and prior mock assets are never reused in a new revision. OpenRouter generation can still fall back to its deterministic provider. To use OpenAI instead, set `AI_LLM_PROVIDER=openai` and/or `AI_TTS_PROVIDER=openai`, `OPENAI_API_KEY`, and optionally `OPENAI_MODEL` / `OPENAI_TTS_MODEL`. Never expose provider keys to browser code.
 
 ## Architecture notes
 

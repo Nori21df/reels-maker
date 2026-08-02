@@ -5,7 +5,6 @@ import {
   CircuitBreaker,
   CloudflareFluxImageProvider,
   DeterministicGenerationProvider,
-  DeterministicImageProvider,
   DeterministicTTSProvider,
   MemoryQuotaTracker,
   OpenAIResponsesProvider,
@@ -62,17 +61,13 @@ export function createGenerationRouter() {
   } else {
     registry.register({ provider: new DeterministicGenerationProvider(), enabled: true, priority: 1, models: ["mock-structured-v2"] });
   }
-  if (config.AI_IMAGE_PROVIDER === "cloudflare") {
-    if (!config.CLOUDFLARE_ACCOUNT_ID || !config.CLOUDFLARE_API_KEY) throw new DomainError("CLOUDFLARE_IMAGE_CONFIG_REQUIRED", "AI_IMAGE_PROVIDER=cloudflare requires CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_KEY");
-    registry.register({
-      provider: new CloudflareFluxImageProvider(config.CLOUDFLARE_ACCOUNT_ID, config.CLOUDFLARE_API_KEY, config.CLOUDFLARE_IMAGE_MODEL, config.CLOUDFLARE_IMAGE_STEPS),
-      enabled: true,
-      priority: 1,
-      models: [config.CLOUDFLARE_IMAGE_MODEL],
-    });
-  } else {
-    registry.register({ provider: new DeterministicImageProvider(), enabled: true, priority: 1, models: ["mock-portrait-v1"] });
-  }
+  if (!config.CLOUDFLARE_ACCOUNT_ID || !config.CLOUDFLARE_API_KEY) throw new DomainError("CLOUDFLARE_IMAGE_CONFIG_REQUIRED", "Cloudflare visuals require CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_KEY");
+  registry.register({
+    provider: new CloudflareFluxImageProvider(config.CLOUDFLARE_ACCOUNT_ID, config.CLOUDFLARE_API_KEY, config.CLOUDFLARE_IMAGE_MODEL, config.CLOUDFLARE_IMAGE_STEPS),
+    enabled: true,
+    priority: 1,
+    models: [config.CLOUDFLARE_IMAGE_MODEL],
+  });
   if (config.AI_TTS_PROVIDER === "openai") {
     if (!config.OPENAI_API_KEY) throw new DomainError("OPENAI_API_KEY_REQUIRED", "AI_TTS_PROVIDER=openai requires OPENAI_API_KEY");
     registry.register({ provider: new OpenAITTSProvider(config.OPENAI_API_KEY, config.OPENAI_TTS_MODEL), enabled: true, priority: 1, models: [config.OPENAI_TTS_MODEL] });

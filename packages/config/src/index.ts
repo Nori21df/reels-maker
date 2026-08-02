@@ -14,7 +14,7 @@ const envSchema = z.object({
   S3_FORCE_PATH_STYLE: z.string().default("true").transform((value) => value === "true"),
   MOCK_AI: z.string().default("true").transform((value) => value === "true"),
   AI_LLM_PROVIDER: z.enum(["mock", "openai", "openrouter"]).default("mock"),
-  AI_IMAGE_PROVIDER: z.enum(["mock", "cloudflare"]).default("mock"),
+  AI_IMAGE_PROVIDER: z.literal("cloudflare").default("cloudflare"),
   AI_TTS_PROVIDER: z.enum(["mock", "omnivoice-local", "openai"]).default(process.platform === "win32" ? "omnivoice-local" : "mock"),
   OPENAI_API_KEY: z.string().optional(),
   OPENAI_MODEL: z.string().min(1).default("gpt-5.6-sol"),

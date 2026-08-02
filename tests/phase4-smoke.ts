@@ -1,11 +1,12 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { AIRouter, AIProviderRegistry, CircuitBreaker, DeterministicImageProvider, DeterministicTTSProvider, MemoryQuotaTracker } from "@faceless/ai";
+import { AIRouter, AIProviderRegistry, CircuitBreaker, DeterministicTTSProvider, MemoryQuotaTracker } from "@faceless/ai";
 import { db, PrismaUsageLedger } from "@faceless/db";
 import { VisualGenerationService, VisualJobProcessor, VoiceGenerationService, VoiceJobProcessor } from "@faceless/pipeline";
 import { MemoryQueueBroker } from "@faceless/queue";
 import { LocalStorageProvider } from "@faceless/storage";
+import { TestImageProvider } from "./helpers/test-image-provider";
 
 async function main() {
   const root = await mkdtemp(path.join(tmpdir(), "faceless-phase4-"));
@@ -19,7 +20,7 @@ async function main() {
 
     const registry = new AIProviderRegistry();
     registry.register({ provider: new DeterministicTTSProvider(), enabled: true, priority: 1, models: ["mock-narrator-v1"] });
-    registry.register({ provider: new DeterministicImageProvider(), enabled: true, priority: 1, models: ["mock-portrait-v1"] });
+    registry.register({ provider: new TestImageProvider(), enabled: true, priority: 1, models: ["test-image-v1"] });
     const router = new AIRouter(registry, new CircuitBreaker(), new MemoryQuotaTracker(), new PrismaUsageLedger());
     const queues = new MemoryQueueBroker();
     const storage = new LocalStorageProvider(root, new PrismaUsageLedger());
