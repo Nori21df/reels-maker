@@ -8,7 +8,7 @@ import { cn } from "../lib/utils";
 const navigation = [
   { href: "/dashboard", label: "Overview", icon: CircleGauge, enabled: true },
   { href: "/series", label: "Series", icon: Layers3, enabled: true },
-  { href: "/videos", label: "Videos", icon: Film, enabled: false },
+  { href: "/videos", label: "Videos", icon: Film, enabled: true },
   { href: "/calendar", label: "Calendar", icon: CalendarDays, enabled: false },
   { href: "/analytics", label: "Analytics", icon: ChartNoAxesCombined, enabled: false },
   { href: "/settings", label: "Settings", icon: Settings2, enabled: false },
@@ -22,4 +22,3 @@ export function AppNav() {
       : <span key={href} aria-disabled="true" className="flex shrink-0 cursor-not-allowed items-center gap-3 rounded-xl px-3 py-3 text-sm text-[#4e5349]"><Icon size={18} />{label}<span className="ml-auto hidden text-[8px] font-bold uppercase tracking-wider lg:inline">Soon</span></span>;
   })}</nav>;
 }
-

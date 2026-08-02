@@ -7,6 +7,7 @@
     "node": ">=22"
   },
   "scripts": {
+    "postinstall": "prisma generate --schema packages/db/prisma/schema.prisma",
     "dev": "next dev apps/web",
     "worker": "tsx apps/workers/src/index.ts",
     "worker:generation": "tsx apps/workers/src/generation.ts",
@@ -18,6 +19,7 @@
     "lint": "eslint . --max-warnings=0",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:phase2:smoke": "tsx tests/phase2-smoke.ts",
     "db:generate": "prisma generate --schema packages/db/prisma/schema.prisma",
     "db:migrate": "prisma migrate dev --schema packages/db/prisma/schema.prisma",
     "db:deploy": "prisma migrate deploy --schema packages/db/prisma/schema.prisma",

@@ -1,6 +1,6 @@
 # FACELESS
 
-Production-oriented foundation for an AI short-video automation platform. Phase 1 adds authenticated, user-owned Series management on top of the durable Phase 0 runtime.
+Production-oriented AI short-video automation platform. Phase 2 turns authenticated, user-owned Series into structured topics, scripts, and scene plans on the durable Phase 0 runtime.
 
 ## What is included
 
@@ -17,6 +17,9 @@ Production-oriented foundation for an AI short-video automation platform. Phase 
 - user-scoped Series create, read, update, delete, pause, and resume flows
 - PostgreSQL-backed dashboard totals and responsive Series workspace
 - complete dark/light themes with system preference detection and device-local persistence
+- structured topic, hook, narration, and scene-plan generation through the AI Router
+- deterministic free mock generation plus an optional OpenAI Responses API adapter
+- duplicate-aware topic history, revision-safe regeneration, live SSE progress, and durable AI usage records
 
 ## Requirements
 
@@ -71,14 +74,23 @@ pnpm build
 
 Run one worker pool independently with `pnpm worker:generation`, `pnpm worker:render`, `pnpm worker:publish`, or `pnpm worker:analytics`.
 
+After updating to Phase 2, restart any already-running worker so it loads the real generation processor. The deterministic provider is enabled by default:
+
+```env
+AI_LLM_PROVIDER=mock
+MOCK_AI=true
+```
+
+To use OpenAI instead, set `AI_LLM_PROVIDER=openai`, `OPENAI_API_KEY`, and optionally `OPENAI_MODEL`. The adapter uses the Responses API with strict JSON Schema output. Never expose the key to browser code.
+
 ## Architecture notes
 
 PostgreSQL stores metadata and durable lifecycle state. Media bytes always pass through `StorageProvider`. BullMQ coordinates execution but never replaces product state. Rendering begins only after the revision-specific dependency fan-in is complete and receives an immutable manifest reference. Rendering cannot publish; publishing is produced only by `PublishService` or a scheduler/policy. See [ARCHITECTURE.md](./ARCHITECTURE.md) and [ROADMAP.md](./ROADMAP.md).
 
 ## Development without paid services
 
-`MOCK_AI=true` is the default. The architecture tests use deterministic AI and social adapters, temporary local object storage, and an in-memory queue broker. Real provider SDKs and credentials are deliberately absent from Phase 0.
+`AI_LLM_PROVIDER=mock` is the default. Topic, script, scene-plan, and regeneration flows work without a paid account. Run `pnpm test:phase2:smoke` to verify the complete lifecycle against the configured PostgreSQL database using isolated, automatically cleaned-up data.
 
 ## Current boundary
 
-Series management is functional and durable. Video generation remains visibly disabled until Phase 2 delivers topic, script, and scene-plan jobs through the AI Router.
+Phase 2 ends at a complete `SCRIPT_READY` scene plan. Image generation, TTS, subtitles, rendering, publishing, and analytics remain locked to their later roadmap phases.

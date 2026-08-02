@@ -7,6 +7,11 @@ const envSchema = z.object({
   STORAGE_PROVIDER: z.enum(["local", "s3"]).default("local"),
   LOCAL_STORAGE_ROOT: z.string().default("./data/storage"),
   MOCK_AI: z.string().default("true").transform((value) => value === "true"),
+  AI_LLM_PROVIDER: z.enum(["mock", "openai"]).default("mock"),
+  OPENAI_API_KEY: z.string().optional(),
+  OPENAI_MODEL: z.string().min(1).default("gpt-5.6-sol"),
+  OPENAI_INPUT_COST_PER_MILLION: z.coerce.number().nonnegative().default(5),
+  OPENAI_OUTPUT_COST_PER_MILLION: z.coerce.number().nonnegative().default(30),
   GENERATION_WORKER_CONCURRENCY: z.coerce.number().int().positive().default(10),
   RENDER_WORKER_CONCURRENCY: z.coerce.number().int().positive().default(1),
   PUBLISH_WORKER_CONCURRENCY: z.coerce.number().int().positive().default(3),
@@ -27,4 +32,3 @@ export function getConfig(): AppConfig {
 export function parseConfig(input: Record<string, string | undefined>): AppConfig {
   return envSchema.parse(input);
 }
-

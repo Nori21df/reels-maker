@@ -1,11 +1,16 @@
-import { PrismaPipelineEventStore } from "@faceless/db";
+import { db, PrismaPipelineEventStore } from "@faceless/db";
 import { redisConnection } from "@faceless/queue";
+import { getApiUser } from "../../../../../lib/auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request, context: { params: Promise<{ videoId: string }> }) {
   const { videoId } = await context.params;
+  const user = await getApiUser();
+  if (!user) return new Response("Unauthorized", { status: 401 });
+  const owned = await db.videoProject.count({ where: { id: videoId, series: { userId: user.id } } });
+  if (!owned) return new Response("Not found", { status: 404 });
   const store = new PrismaPipelineEventStore();
   const encoder = new TextEncoder();
   const subscriber = redisConnection();

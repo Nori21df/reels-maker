@@ -30,4 +30,3 @@
   "include": ["next-env.d.ts", "apps/**/*.ts", "apps/**/*.tsx", "packages/**/*.ts", "tests/**/*.ts", ".next/types/**/*.ts"],
   "exclude": ["node_modules"]
 }
-

@@ -3,7 +3,7 @@ import { DomainError, type UsageLedger } from "@faceless/shared";
 export type AICapability = "llm" | "image" | "tts";
 export type AITask = "topic-generation" | "script-generation" | "scene-generation" | "image-generation" | "tts";
 export type AIRequest = { task: AITask; input: unknown; userId?: string; seriesId?: string; videoProjectId?: string };
-export type AIResult<T = unknown> = { output: T; usage: { quantity: number; unit: string; estimatedCostUsd?: number }; model?: string };
+export type AIResult<T = unknown> = { output: T; usage: { quantity: number; unit: string; estimatedCostUsd?: number; inputTokens?: number; outputTokens?: number }; model?: string };
 
 export interface AIProvider {
   id: string;
@@ -106,6 +106,7 @@ export class AIRouter {
             category: capability === "llm" ? "LLM" : capability === "image" ? "IMAGE_GENERATION" : "TTS",
             provider: candidate.provider.id, model: result.model, operation: request.task,
             quantity: result.usage.quantity, unit: result.usage.unit, estimatedCostUsd: result.usage.estimatedCostUsd,
+            metadata: result.usage.inputTokens === undefined ? undefined : { inputTokens: result.usage.inputTokens, outputTokens: result.usage.outputTokens },
           });
           return result;
         } catch (error) {
@@ -128,3 +129,4 @@ export class MockAIProvider implements AIProvider {
   }
 }
 
+export * from "./generation";

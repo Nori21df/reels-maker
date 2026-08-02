@@ -1,6 +1,6 @@
 # FACELESS Roadmap
 
-## Phase 0 — Foundation (current)
+## Phase 0 — Foundation (complete)
 
 - [x] Define V4 lifecycle, ownership, queue topology, and data model
 - [x] Scaffold Next.js/TypeScript monorepo and dark system dashboard
@@ -27,11 +27,20 @@ Exit gate: typecheck, lint, tests, production build, plus the final Phase 0 arch
 
 No AI generation is included.
 
-## Phase 2 — Script engine (next)
+## Phase 2 — Script engine (complete)
 
-Topic, hook, script, and scene-plan jobs through the AI router, deterministic mock provider, one configured real LLM adapter, revision-aware regeneration.
+- [x] Structured topic, hook, narration, and scene-plan contracts
+- [x] Duplicate-aware prompts and durable topic history
+- [x] Deterministic mock provider and optional OpenAI Responses API adapter
+- [x] AI Router retries, provider health boundary, and durable usage accounting
+- [x] PostgreSQL-first lifecycle events followed by BullMQ jobs and SSE updates
+- [x] User-owned Videos list and live project detail workspace
+- [x] Revision-safe topic, script, and individual-scene regeneration
+- [x] Unit, build, and PostgreSQL lifecycle smoke acceptance tests
 
-## Phase 3 — Visual generation
+Exit gate: Series → Generate Video reaches `SCRIPT_READY` with a valid topic, complete narration, and ordered scene plan. Regeneration increments the revision and stale results cannot overwrite current state.
+
+## Phase 3 — Visual generation (next)
 
 Portrait scene assets, consistent prompt prefixing, uploads, per-scene replacement, and versioned assets.
 
