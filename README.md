@@ -101,10 +101,14 @@ OmniVoice local inference has no per-request API charge. Its code is Apache-2.0,
 
 ```env
 AI_LLM_PROVIDER=openrouter
-AI_IMAGE_PROVIDER=mock
+AI_IMAGE_PROVIDER=cloudflare
 AI_TTS_PROVIDER=omnivoice-local
 OPENROUTER_API_KEY=
 OPENROUTER_MODEL=openrouter/free
+CLOUDFLARE_ACCOUNT_ID=
+CLOUDFLARE_API_KEY=
+CLOUDFLARE_IMAGE_MODEL=@cf/black-forest-labs/flux-1-schnell
+CLOUDFLARE_IMAGE_STEPS=4
 OMNIVOICE_TTS_URL=http://127.0.0.1:8100
 OMNIVOICE_TTS_MODEL=k2-fsa/OmniVoice
 SUBTITLE_ALIGNMENT_PROVIDER=faster-whisper-local
@@ -113,7 +117,7 @@ SUBTITLE_ALIGNMENT_MODEL=small.en
 MOCK_AI=true
 ```
 
-The local profile uses OpenRouter's `openrouter/free` route for structured topic, script, and scene generation. If its free quota or capacity is unavailable, generation falls back to the deterministic provider. To use OpenAI instead, set `AI_LLM_PROVIDER=openai` and/or `AI_TTS_PROVIDER=openai`, `OPENAI_API_KEY`, and optionally `OPENAI_MODEL` / `OPENAI_TTS_MODEL`. Never expose either provider key to browser code.
+The local profile uses OpenRouter's `openrouter/free` route for structured topic, script, and scene generation. Visuals use Cloudflare Workers AI with FLUX.1 Schnell, then normalize the returned image to a portrait WebP for the renderer. Cloudflare errors remain visible instead of silently substituting a mock visual; select `AI_IMAGE_PROVIDER=mock` explicitly for offline development. OpenRouter generation can still fall back to its deterministic provider. To use OpenAI instead, set `AI_LLM_PROVIDER=openai` and/or `AI_TTS_PROVIDER=openai`, `OPENAI_API_KEY`, and optionally `OPENAI_MODEL` / `OPENAI_TTS_MODEL`. Never expose provider keys to browser code.
 
 ## Architecture notes
 
