@@ -1,8 +1,9 @@
 import "./env";
+import { UnrecoverableError } from "bullmq";
 import { getConfig } from "@faceless/config";
 import { createConfiguredStorage, createConfiguredSubtitleAlignmentProvider, createGenerationRouter, createVideoRenderService, GenerationJobProcessor, subtitlePresetVersion, SubtitleGenerationService, SubtitleJobProcessor, VisualGenerationService, VisualJobProcessor, VoiceGenerationService, VoiceJobProcessor, type GenerationJobData, type SubtitleJobData, type VisualJobData, type VoiceJobData } from "@faceless/pipeline";
 import { BullQueueBroker, createWorker } from "@faceless/queue";
-import { logger } from "@faceless/shared";
+import { DomainError, logger } from "@faceless/shared";
 
 const config = getConfig();
 const queues = new BullQueueBroker(config.REDIS_URL);
@@ -18,17 +19,22 @@ const visualProcessor = new VisualJobProcessor(router, storage, startVoice);
 const voiceProcessor = new VoiceJobProcessor(router, storage, (data) => subtitles.start(data.userId, data.videoProjectId));
 const subtitleProcessor = new SubtitleJobProcessor(createConfiguredSubtitleAlignmentProvider(), storage);
 const worker = createWorker("generation", async (job) => {
-  logger.info({ domain: "generation", jobId: job.id, jobName: job.name }, "job.start");
-  const result = job.name === "generate-visual"
-    ? await visualProcessor.process(job.data as VisualJobData)
-    : job.name === "generate-voice"
-      ? await voiceProcessor.process(job.data as VoiceJobData)
-      : job.name === "generate-subtitles"
-        ? await subtitleProcessor.process(job.data as SubtitleJobData).then(async (result) => { const data = job.data as SubtitleJobData; await renders.start(data.userId, data.videoProjectId); return result; })
-      : await processor.process(job.name, job.data as GenerationJobData);
-  logger.info({ domain: "generation", jobId: job.id, jobName: job.name }, "job.complete");
-  void result;
-  return undefined;
+  try {
+    logger.info({ domain: "generation", jobId: job.id, jobName: job.name }, "job.start");
+    const result = job.name === "generate-visual"
+      ? await visualProcessor.process(job.data as VisualJobData)
+      : job.name === "generate-voice"
+        ? await voiceProcessor.process(job.data as VoiceJobData)
+        : job.name === "generate-subtitles"
+          ? await subtitleProcessor.process(job.data as SubtitleJobData).then(async (result) => { const data = job.data as SubtitleJobData; await renders.start(data.userId, data.videoProjectId); return result; })
+        : await processor.process(job.name, job.data as GenerationJobData);
+    logger.info({ domain: "generation", jobId: job.id, jobName: job.name }, "job.complete");
+    void result;
+    return undefined;
+  } catch (error) {
+    if (error instanceof DomainError && error.kind === "permanent") throw new UnrecoverableError(error.message);
+    throw error;
+  }
 }, config.GENERATION_WORKER_CONCURRENCY, config.REDIS_URL);
 worker.on("failed", (job, error) => logger.error({ domain: "generation", jobId: job?.id, error: error.message }, "job.failure"));
 logger.info({ domain: "generation", concurrency: config.GENERATION_WORKER_CONCURRENCY, subtitlePreset: subtitlePresetVersion }, "worker.startup");

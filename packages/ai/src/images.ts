@@ -69,13 +69,15 @@ export class CloudflareFlux2ImageProvider implements AIProvider {
 
     const responseText = await response.text();
     if (!response.ok) {
-      const retryable = response.status === 408 || response.status === 429 || response.status >= 500;
       let providerMessage = responseText.slice(0, 500);
       try {
         const payload = JSON.parse(responseText) as { errors?: Array<{ message?: string }> };
         providerMessage = payload.errors?.map((item) => item.message).filter(Boolean).join("; ") || providerMessage;
       } catch {}
-      throw new DomainError("CLOUDFLARE_IMAGE_REQUEST_FAILED", `Cloudflare Workers AI returned HTTP ${response.status}${providerMessage ? `: ${providerMessage}` : ""}`, retryable ? "retryable" : "permanent", { status: response.status });
+      const dailyQuotaExhausted = response.status === 429 && /daily free allocation|used up.*neurons|account limited/iu.test(providerMessage);
+      const retryable = !dailyQuotaExhausted && (response.status === 408 || response.status === 429 || response.status >= 500);
+      const code = dailyQuotaExhausted ? "CLOUDFLARE_DAILY_QUOTA_EXHAUSTED" : "CLOUDFLARE_IMAGE_REQUEST_FAILED";
+      throw new DomainError(code, `Cloudflare Workers AI returned HTTP ${response.status}${providerMessage ? `: ${providerMessage}` : ""}`, retryable ? "retryable" : "permanent", { status: response.status });
     }
 
     let encodedImage: string;

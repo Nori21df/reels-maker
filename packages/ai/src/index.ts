@@ -116,7 +116,9 @@ export class AIRouter {
         }
       }
     }
-    throw new DomainError("NO_AI_PROVIDER_AVAILABLE", "No healthy provider could execute the task", "permanent", { cause: String(lastError) });
+    const cause = lastError instanceof Error ? lastError.message : String(lastError);
+    const kind = lastError instanceof DomainError ? lastError.kind : "permanent";
+    throw new DomainError("NO_AI_PROVIDER_AVAILABLE", `No healthy provider could execute the task. Last error: ${cause}`, kind, { cause, causeCode: lastError instanceof DomainError ? lastError.code : undefined });
   }
 }
 

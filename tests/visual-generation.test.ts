@@ -1,6 +1,7 @@
 import sharp from "sharp";
 import { describe, expect, it, vi } from "vitest";
 import { buildSceneImagePrompt, buildVisualStylePrefix, CloudflareFlux2ImageProvider, type ImageGenerationOutput } from "@faceless/ai";
+import { DomainError } from "@faceless/shared";
 
 describe("Phase 3 visual generation", () => {
   it("builds one consistent portrait-safe style prefix", () => {
@@ -29,5 +30,13 @@ describe("Phase 3 visual generation", () => {
     const form = init?.body as FormData;
     expect(Object.fromEntries(form.entries())).toMatchObject({ width: "256", height: "384" });
     expect(form.get("prompt")).toContain("cinematic portrait");
+  });
+
+  it("treats an exhausted daily Cloudflare allocation as a permanent error", async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ errors: [{ message: "you have used up your daily free allocation of 10,000 neurons" }] }), { status: 429 }));
+    const provider = new CloudflareFlux2ImageProvider("account-id", "secret-token", "@cf/black-forest-labs/flux-2-klein-9b", fetchMock);
+    const error = await provider.execute({ task: "image-generation", input: { prompt: "cinematic portrait scene with no text or logo", width: 256, height: 384, sceneIndex: 0 } }).catch((caught) => caught);
+    expect(error).toBeInstanceOf(DomainError);
+    expect(error).toMatchObject({ code: "CLOUDFLARE_DAILY_QUOTA_EXHAUSTED", kind: "permanent" });
   });
 });
