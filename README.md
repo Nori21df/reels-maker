@@ -1,6 +1,6 @@
 # FACELESS
 
-Production-oriented AI short-video automation platform. Phase 2 turns authenticated, user-owned Series into structured topics, scripts, and scene plans on the durable Phase 0 runtime.
+Production-oriented AI short-video automation platform. Phase 3 turns authenticated, user-owned Series into structured scripts and versioned portrait visual sets on the durable runtime.
 
 ## What is included
 
@@ -20,6 +20,9 @@ Production-oriented AI short-video automation platform. Phase 2 turns authentica
 - structured topic, hook, narration, and scene-plan generation through the AI Router
 - deterministic free mock generation plus an optional OpenAI Responses API adapter
 - duplicate-aware topic history, revision-safe regeneration, live SSE progress, and durable AI usage records
+- consistent 9:16 visual prompting, deterministic local WebP generation, and per-scene image jobs
+- versioned visual assets in local or S3-compatible storage, authenticated previews, and storage usage records
+- targeted image regeneration plus validated JPEG/PNG/WebP replacement uploads normalized to 1080×1920
 
 ## Requirements
 
@@ -74,10 +77,11 @@ pnpm build
 
 Run one worker pool independently with `pnpm worker:generation`, `pnpm worker:render`, `pnpm worker:publish`, or `pnpm worker:analytics`.
 
-After updating to Phase 2, restart any already-running worker so it loads the real generation processor. The deterministic provider is enabled by default:
+After updating to Phase 3, restart any already-running worker so it loads the visual processor. Both deterministic providers are enabled by default:
 
 ```env
 AI_LLM_PROVIDER=mock
+AI_IMAGE_PROVIDER=mock
 MOCK_AI=true
 ```
 
@@ -89,8 +93,8 @@ PostgreSQL stores metadata and durable lifecycle state. Media bytes always pass 
 
 ## Development without paid services
 
-`AI_LLM_PROVIDER=mock` is the default. Topic, script, scene-plan, and regeneration flows work without a paid account. Run `pnpm test:phase2:smoke` to verify the complete lifecycle against the configured PostgreSQL database using isolated, automatically cleaned-up data.
+`AI_LLM_PROVIDER=mock` and `AI_IMAGE_PROVIDER=mock` are the defaults. Topic, script, scene-plan, portrait image, regeneration, and upload flows work without a paid account. Run `pnpm test:phase3:smoke` to verify the complete lifecycle against PostgreSQL and isolated local object storage; test records and files are automatically cleaned up.
 
 ## Current boundary
 
-Phase 2 ends at a complete `SCRIPT_READY` scene plan. Image generation, TTS, subtitles, rendering, publishing, and analytics remain locked to their later roadmap phases.
+Phase 3 ends at a complete `VISUALS_READY` set with one active image per current-revision scene. TTS, subtitles, rendering, publishing, and analytics remain locked to their later roadmap phases.

@@ -1,9 +1,10 @@
-import { Prisma } from "@faceless/prisma";
+import { Prisma } from "@faceless/prisma-phase3";
 import {
   AIRouter,
   AIProviderRegistry,
   CircuitBreaker,
   DeterministicGenerationProvider,
+  DeterministicImageProvider,
   MemoryQuotaTracker,
   OpenAIResponsesProvider,
   buildScenePrompt,
@@ -52,6 +53,7 @@ export function createGenerationRouter() {
   } else {
     registry.register({ provider: new DeterministicGenerationProvider(), enabled: true, priority: 1, models: ["mock-structured-v2"] });
   }
+  registry.register({ provider: new DeterministicImageProvider(), enabled: true, priority: 1, models: ["mock-portrait-v1"] });
   return new AIRouter(registry, new CircuitBreaker(), new MemoryQuotaTracker(), new PrismaUsageLedger());
 }
 
@@ -122,7 +124,7 @@ export class VideoGenerationService {
 }
 
 export class GenerationJobProcessor {
-  constructor(private readonly router: AIRouter, private readonly queues: QueueBroker) {}
+  constructor(private readonly router: AIRouter, private readonly queues: QueueBroker, private readonly onScenePlanReady?: (data: GenerationJobData, reuseUnchangedVisuals: boolean) => Promise<void>) {}
 
   async process(name: string, data: GenerationJobData) {
     try {
@@ -193,7 +195,10 @@ export class GenerationJobProcessor {
   private async scenes(data: GenerationJobData) {
     const project = await this.project(data);
     const existingPlan = await db.scene.findMany({ where: { videoProjectId: project.id, revision: data.revision }, orderBy: { sceneIndex: "asc" } });
-    if (existingPlan.length && project.status === "SCRIPT_READY") return scenePlanOutputSchema.parse({ scenes: existingPlan.map((scene) => ({ narration: scene.narration, visualPrompt: scene.visualPrompt, duration: Math.round(scene.durationMs / 1000) })) });
+    if (existingPlan.length && ["SCRIPT_READY", "GENERATING_VISUALS", "VISUALS_READY"].includes(project.status)) {
+      await this.onScenePlanReady?.(data, false);
+      return scenePlanOutputSchema.parse({ scenes: existingPlan.map((scene) => ({ narration: scene.narration, visualPrompt: scene.visualPrompt, duration: Math.round(scene.durationMs / 1000) })) });
+    }
     const script = scriptOutputSchema.parse({ title: project.title, hook: project.hook, narration: project.script, estimatedDuration: project.duration });
     const series = contextFromSeries(project.series);
     const result = await this.router.execute({ task: "scene-generation", userId: data.userId, seriesId: project.seriesId, videoProjectId: project.id, input: { series, script, mode: "plan", prompt: buildScenePrompt(series, script) } });
@@ -207,6 +212,7 @@ export class GenerationJobProcessor {
       return mapEvent(await tx.pipelineEvent.create({ data: { videoProjectId: project.id, stage: "SCENES", eventType: "scene-plan.completed", progress: 35, message: `${plan.scenes.length} scenes ready`, metadata: { revision: data.revision, sceneCount: plan.scenes.length } } }));
     });
     await publish(saved);
+    await this.onScenePlanReady?.(data, false);
     return plan;
   }
 
@@ -215,7 +221,10 @@ export class GenerationJobProcessor {
     const project = await this.project(data);
     const existing = await db.scene.findMany({ where: { videoProjectId: project.id, revision: data.revision }, orderBy: { sceneIndex: "asc" } });
     const completed = existing.find((scene) => scene.sceneIndex === data.sceneIndex);
-    if (completed && project.status === "SCRIPT_READY") return sceneOutputSchema.parse({ narration: completed.narration, visualPrompt: completed.visualPrompt, duration: Math.round(completed.durationMs / 1000) });
+    if (completed && ["SCRIPT_READY", "GENERATING_VISUALS", "VISUALS_READY"].includes(project.status)) {
+      await this.onScenePlanReady?.(data, true);
+      return sceneOutputSchema.parse({ narration: completed.narration, visualPrompt: completed.visualPrompt, duration: Math.round(completed.durationMs / 1000) });
+    }
     const script = scriptOutputSchema.parse({ title: project.title, hook: project.hook, narration: project.script, estimatedDuration: project.duration });
     const series = contextFromSeries(project.series);
     const existingOutput = existing.map((scene) => ({ narration: scene.narration, visualPrompt: scene.visualPrompt, duration: Math.round(scene.durationMs / 1000) }));
@@ -229,6 +238,7 @@ export class GenerationJobProcessor {
       return mapEvent(await tx.pipelineEvent.create({ data: { videoProjectId: project.id, stage: "SCENES", eventType: "scene.regenerated", progress: 35, metadata: { revision: data.revision, sceneIndex: data.sceneIndex } } }));
     });
     await publish(saved);
+    await this.onScenePlanReady?.(data, true);
     return scene;
   }
 

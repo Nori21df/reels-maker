@@ -79,6 +79,7 @@ export class S3CompatibleStorageProvider implements StorageProvider {
   constructor(
     private readonly bucket: string,
     options: { endpoint?: string; region: string; accessKeyId: string; secretAccessKey: string; forcePathStyle?: boolean },
+    private readonly usage?: UsageLedger,
   ) {
     this.client = new S3Client({
       endpoint: options.endpoint,
@@ -90,12 +91,15 @@ export class S3CompatibleStorageProvider implements StorageProvider {
   async putObject(input: PutObjectInput) {
     const body = Buffer.from(input.body);
     await this.client.send(new PutObjectCommand({ Bucket: this.bucket, Key: safeKey(input.key), Body: body, ContentType: input.contentType }));
+    await this.usage?.record({ userId: input.userId, videoProjectId: input.videoProjectId, category: "STORAGE_WRITE", operation: "putObject", quantity: body.byteLength, unit: "BYTE", metadata: { key: safeKey(input.key), contentType: input.contentType } });
     return { key: safeKey(input.key), hash: createHash("sha256").update(body).digest("hex"), size: body.byteLength, contentType: input.contentType };
   }
   async getObject(key: string) {
     const response = await this.client.send(new GetObjectCommand({ Bucket: this.bucket, Key: safeKey(key) }));
     if (!response.Body) throw new DomainError("OBJECT_NOT_FOUND", `Object ${key} has no body`);
-    return Buffer.from(await response.Body.transformToByteArray());
+    const body = Buffer.from(await response.Body.transformToByteArray());
+    await this.usage?.record({ category: "STORAGE_READ", operation: "getObject", quantity: body.byteLength, unit: "BYTE", metadata: { key } });
+    return body;
   }
   async deleteObject(key: string) { await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: safeKey(key) })); }
   async objectExists(key: string) { try { await this.client.send(new HeadObjectCommand({ Bucket: this.bucket, Key: safeKey(key) })); return true; } catch { return false; } }
@@ -103,4 +107,3 @@ export class S3CompatibleStorageProvider implements StorageProvider {
     return getSignedUrl(this.client, new GetObjectCommand({ Bucket: this.bucket, Key: safeKey(key) }), { expiresIn: options?.expiresIn ?? 900 });
   }
 }
-

@@ -1,4 +1,4 @@
-import { Prisma, type AssetLifecycle } from "@faceless/prisma";
+import { Prisma, type AssetLifecycle } from "@faceless/prisma-phase3";
 import { db, PrismaUsageLedger } from "@faceless/db";
 import type { QueueBroker } from "@faceless/queue";
 import { createManifest, type RenderManifestData } from "@faceless/renderer";

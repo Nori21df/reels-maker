@@ -1,6 +1,6 @@
 generator client {
   provider = "prisma-client-js"
-  output   = "../../../node_modules/@faceless/prisma"
+  output   = "../../../node_modules/@faceless/prisma-phase3"
 }
 
 datasource db {
@@ -15,6 +15,8 @@ enum VideoStatus {
   GENERATING_SCRIPT
   GENERATING_SCENES
   SCRIPT_READY
+  GENERATING_VISUALS
+  VISUALS_READY
   RENDER_QUEUED
   RENDERING
   READY
@@ -131,6 +133,7 @@ model VideoProject {
   errorMessage String?
   finalAssetId String?
   thumbnailAssetId String?
+  visualStylePrefix String?
   publishAt DateTime?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -184,6 +187,8 @@ model Asset {
   sceneId String?
   scene Scene? @relation(fields: [sceneId], references: [id], onDelete: SetNull)
   parentAssetId String?
+  lineageKey String?
+  source String @default("generated")
   type String
   lifecycle AssetLifecycle
   provider String
@@ -197,6 +202,7 @@ model Asset {
   metadata Json?
   createdAt DateTime @default(now())
   @@index([videoProjectId, revision, active])
+  @@index([videoProjectId, lineageKey, version])
 }
 
 model PipelineDependency {

@@ -40,11 +40,21 @@ No AI generation is included.
 
 Exit gate: Series → Generate Video reaches `SCRIPT_READY` with a valid topic, complete narration, and ordered scene plan. Regeneration increments the revision and stale results cannot overwrite current state.
 
-## Phase 3 — Visual generation (next)
+## Phase 3 — Visual generation (complete)
 
-Portrait scene assets, consistent prompt prefixing, uploads, per-scene replacement, and versioned assets.
+- [x] Unified ImageProvider routing with a deterministic free mock provider
+- [x] Shared visual-style prefix and scene-specific 9:16 prompts
+- [x] Parallel, idempotent scene image jobs with durable dependency state
+- [x] WebP assets in LocalStorageProvider or S3-compatible storage
+- [x] Authenticated image delivery without permanent public URLs
+- [x] Versioned per-scene regeneration with unaffected visual reuse
+- [x] Validated manual uploads normalized to 1080×1920
+- [x] Visual previews, thumbnails, progress, events, and usage records
+- [x] Unit, production build, and PostgreSQL/object-storage smoke tests
 
-## Phase 4 — TTS
+Exit gate: every current-revision scene has one active visual asset and the project reaches `VISUALS_READY`. Replacing one image increments only that lineage while other scene objects are reused.
+
+## Phase 4 — TTS (next)
 
 Whole-narration synthesis, voice selection, preview, normalized 48 kHz intermediate audio, mock and real provider.
 

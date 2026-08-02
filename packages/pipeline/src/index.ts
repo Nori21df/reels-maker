@@ -137,3 +137,4 @@ export class AnalyticsWorker {
 
 export * from "./prisma";
 export * from "./generation";
+export * from "./visual";

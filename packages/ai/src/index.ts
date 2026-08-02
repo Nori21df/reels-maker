@@ -3,7 +3,7 @@ import { DomainError, type UsageLedger } from "@faceless/shared";
 export type AICapability = "llm" | "image" | "tts";
 export type AITask = "topic-generation" | "script-generation" | "scene-generation" | "image-generation" | "tts";
 export type AIRequest = { task: AITask; input: unknown; userId?: string; seriesId?: string; videoProjectId?: string };
-export type AIResult<T = unknown> = { output: T; usage: { quantity: number; unit: string; estimatedCostUsd?: number; inputTokens?: number; outputTokens?: number }; model?: string };
+export type AIResult<T = unknown> = { output: T; usage: { quantity: number; unit: string; estimatedCostUsd?: number; inputTokens?: number; outputTokens?: number }; model?: string; provider?: string };
 
 export interface AIProvider {
   id: string;
@@ -108,7 +108,7 @@ export class AIRouter {
             quantity: result.usage.quantity, unit: result.usage.unit, estimatedCostUsd: result.usage.estimatedCostUsd,
             metadata: result.usage.inputTokens === undefined ? undefined : { inputTokens: result.usage.inputTokens, outputTokens: result.usage.outputTokens },
           });
-          return result;
+          return { ...result, provider: candidate.provider.id };
         } catch (error) {
           lastError = error;
           const retryable = error instanceof DomainError && error.kind === "retryable";
@@ -130,3 +130,4 @@ export class MockAIProvider implements AIProvider {
 }
 
 export * from "./generation";
+export * from "./images";

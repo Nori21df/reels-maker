@@ -1,4 +1,4 @@
-import type { Prisma } from "@faceless/prisma";
+import type { Prisma } from "@faceless/prisma-phase3";
 import { SeriesService, type DashboardCounts, type SeriesInput, type SeriesRepository, type SeriesSummary } from "@faceless/shared";
 import { db } from "./index";
 

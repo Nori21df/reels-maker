@@ -1,4 +1,4 @@
-import { Prisma, PrismaClient } from "@faceless/prisma";
+import { Prisma, PrismaClient } from "@faceless/prisma-phase3";
 import type { PipelineEvent, UsageInput, UsageLedger } from "@faceless/shared";
 
 const globalDb = globalThis as unknown as { prisma?: PrismaClient };

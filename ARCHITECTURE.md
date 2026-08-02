@@ -1,6 +1,6 @@
 # FACELESS Architecture
 
-This document describes the Phase 0 platform skeleton. Architecture V4 is authoritative; earlier requirements supply detail where they do not conflict.
+This document describes the platform through Phase 3. Architecture V4 is authoritative; earlier requirements supply detail where they do not conflict.
 
 ## Principles
 
@@ -80,6 +80,10 @@ Each has a matching finite dead-letter queue and a durable `DeadLetterJob` recor
 
 Business logic calls `AIRouter.execute(task)` only. The router filters registered providers by capability, enabled state, local quota, and circuit state. It applies a task policy, records failures, retries retryable faults, falls back by priority, and emits a `UsageRecord` for successful paid operations. Circuit state can use Redis in production and an in-memory store in tests.
 
+Phase 3 registers an image capability independently from the LLM capability. `generate-visual` jobs combine a project-level visual style prefix with the scene prompt, request a portrait image through the router, write bytes through `StorageProvider`, then atomically persist an `Asset`, resolve the scene dependency, update progress, and emit SSE state. The free provider produces deterministic WebP fixtures; provider selection remains configuration-driven.
+
+Scene image lineages use `scene:{index}:image`. Regeneration creates a new project revision and a new asset version for only the selected lineage. Unchanged current assets receive revision-specific metadata rows pointing to the same immutable object, avoiding duplicate generation and storage. Uploads follow the same path after server-side MIME, size, decode, and 1080×1920 normalization checks.
+
 ## Revisions and invalidation
 
 `RevisionService` is the sole mutation boundary for generated state. It increments the revision when required, maps the edit type to dependencies, preserves unaffected assets, and schedules the minimum work.
@@ -102,6 +106,6 @@ On SSE connect, the route first returns a snapshot reconstructed from PostgreSQL
 
 Provider secrets and encrypted OAuth credentials stay server-side. API inputs are Zod-validated and every Series query includes the authenticated `userId`. Phase 1 uses Auth.js JWT sessions, a development-only credentials provider, and optional Google OAuth. The development provider is rejected in production unless an explicit one-process smoke-test override is supplied.
 
-## Phase 0 deliberate limits
+## Current deliberate limits
 
-No real AI provider, FFmpeg media rendering, social API connection, or production scheduler is implemented. Mocks prove architectural behavior without paid credentials. The S3-compatible adapter is present but local storage is the development default. Series CRUD is now implemented as the Phase 1 product layer.
+No TTS, subtitle alignment, FFmpeg media rendering, social API connection, or production scheduler is implemented yet. Mocks prove script and visual behavior without paid credentials. The S3-compatible adapter is present but local storage is the development default.
