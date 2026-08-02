@@ -54,9 +54,20 @@ Exit gate: Series → Generate Video reaches `SCRIPT_READY` with a valid topic, 
 
 Exit gate: every current-revision scene has one active visual asset and the project reaches `VISUALS_READY`. Replacing one image increments only that lineage while other scene objects are reused.
 
-## Phase 4 — TTS (next)
+## Phase 4 — TTS (complete)
 
-Whole-narration synthesis, voice selection, preview, normalized 48 kHz intermediate audio, mock and real provider.
+- [x] Unified `TTSProvider` capability routed through the generation worker
+- [x] Whole-narration synthesis instead of sentence-by-sentence requests
+- [x] Deterministic mock, free native Windows SAPI, and optional OpenAI speech provider
+- [x] Series-level provider-neutral voice selection
+- [x] FFmpeg normalization and ffprobe validation to mono 48 kHz WAV
+- [x] Immutable object storage asset plus revision/version-aware `VoiceTrack`
+- [x] Durable `voice-track` dependency, events, retry state, and `AUDIO_SECOND` usage
+- [x] Authenticated browser preview with HTTP byte-range support and synthetic-voice disclosure
+- [x] Narration regeneration plus TTS reuse when only a visual changes
+- [x] Unit, production build, PostgreSQL, storage, and real Windows-provider acceptance checks
+
+Exit gate: a complete visual revision can generate and play one normalized narration track, reach `VOICE_READY`, regenerate to a new immutable version, reject stale writes, and preserve valid TTS across image-only edits.
 
 ## Phase 5 — Subtitle timing
 

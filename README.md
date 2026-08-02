@@ -1,6 +1,6 @@
 # FACELESS
 
-Production-oriented AI short-video automation platform. Phase 3 turns authenticated, user-owned Series into structured scripts and versioned portrait visual sets on the durable runtime.
+Production-oriented AI short-video automation platform. Phase 4 turns authenticated, user-owned Series into structured scripts, versioned portrait visuals, and normalized narration audio on the durable runtime.
 
 ## What is included
 
@@ -23,6 +23,9 @@ Production-oriented AI short-video automation platform. Phase 3 turns authentica
 - consistent 9:16 visual prompting, deterministic local WebP generation, and per-scene image jobs
 - versioned visual assets in local or S3-compatible storage, authenticated previews, and storage usage records
 - targeted image regeneration, current-revision removal, and validated JPEG/PNG/WebP replacement uploads normalized to 1080×1920
+- whole-script TTS through the AI Router with a deterministic mock, free Windows SAPI, and optional OpenAI adapter
+- immutable/versioned `VoiceTrack` assets normalized by FFmpeg to browser-playable mono 48 kHz WAV
+- authenticated audio preview, byte-range delivery, retry-safe jobs, and TTS usage in audio seconds
 
 ## Requirements
 
@@ -30,8 +33,9 @@ Production-oriented AI short-video automation platform. Phase 3 turns authentica
 - pnpm 11
 - PostgreSQL 17 or newer
 - Redis 7-compatible service; Memurai Developer is supported on Windows
+- FFmpeg and ffprobe available on `PATH` (or configured with `FFMPEG_PATH` and `FFPROBE_PATH`)
 
-FFmpeg is not used until Phase 6.
+Phase 4 uses FFmpeg only for narration normalization and validation. Full video rendering remains Phase 6.
 
 ## Local setup
 
@@ -77,15 +81,16 @@ pnpm build
 
 Run one worker pool independently with `pnpm worker:generation`, `pnpm worker:render`, `pnpm worker:publish`, or `pnpm worker:analytics`.
 
-After updating to Phase 3, restart any already-running worker so it loads the visual processor. Both deterministic providers are enabled by default:
+After updating to Phase 4, restart any already-running worker so it loads the voice processor. Windows uses its native free speech engine by default; other platforms fall back to the deterministic mock:
 
 ```env
 AI_LLM_PROVIDER=mock
 AI_IMAGE_PROVIDER=mock
+AI_TTS_PROVIDER=windows-sapi
 MOCK_AI=true
 ```
 
-To use OpenAI instead, set `AI_LLM_PROVIDER=openai`, `OPENAI_API_KEY`, and optionally `OPENAI_MODEL`. The adapter uses the Responses API with strict JSON Schema output. Never expose the key to browser code.
+To use OpenAI instead, set `AI_LLM_PROVIDER=openai` and/or `AI_TTS_PROVIDER=openai`, `OPENAI_API_KEY`, and optionally `OPENAI_MODEL` / `OPENAI_TTS_MODEL`. Text uses the Responses API; speech uses the Audio speech endpoint and is normalized before storage. Never expose the key to browser code.
 
 ## Architecture notes
 
@@ -93,8 +98,8 @@ PostgreSQL stores metadata and durable lifecycle state. Media bytes always pass 
 
 ## Development without paid services
 
-`AI_LLM_PROVIDER=mock` and `AI_IMAGE_PROVIDER=mock` are the defaults. Topic, script, scene-plan, portrait image, regeneration, and upload flows work without a paid account. Run `pnpm test:phase3:smoke` to verify the complete lifecycle against PostgreSQL and isolated local object storage; test records and files are automatically cleaned up.
+`AI_LLM_PROVIDER=mock` and `AI_IMAGE_PROVIDER=mock` are the defaults. On Windows, `AI_TTS_PROVIDER=windows-sapi` provides real offline narration without an API key; `mock` remains available everywhere. Run `pnpm test:phase4:smoke` to verify the complete visual/voice revision lifecycle against PostgreSQL and isolated local object storage; test records and files are automatically cleaned up.
 
 ## Current boundary
 
-Phase 3 ends at a complete `VISUALS_READY` set with one active image per current-revision scene. TTS, subtitles, rendering, publishing, and analytics remain locked to their later roadmap phases.
+Phase 4 ends at `VOICE_READY` with one normalized, previewable whole-narration track for the current revision. Subtitle timing, final video rendering, publishing, and analytics remain locked to their later roadmap phases.

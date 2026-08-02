@@ -1,5 +1,5 @@
 import sharp from "sharp";
-import { Prisma } from "@faceless/prisma-phase3";
+import { Prisma } from "@faceless/prisma-phase4";
 import { AIRouter, buildSceneImagePrompt, buildVisualStylePrefix, type ImageGenerationOutput } from "@faceless/ai";
 import { getConfig } from "@faceless/config";
 import { db, PrismaUsageLedger } from "@faceless/db";
@@ -39,7 +39,7 @@ export class VisualGenerationService {
     if (!scenes.length) throw new DomainError("SCENES_REQUIRED", "A scene plan is required before visual generation");
     const prefix = buildVisualStylePrefix(project.series);
     const existing = await db.asset.findMany({ where: { videoProjectId, revision: project.revision, type: "scene-image", active: true } });
-    if (project.status === "VISUALS_READY" && existing.length === scenes.length) return project;
+    if (["VISUALS_READY", "GENERATING_VOICE", "VOICE_READY"].includes(project.status) && existing.length === scenes.length) return project;
     const existingIndexes = new Set(existing.map((asset) => asset.lineageKey).filter(Boolean));
     const reusedIndexes = new Set<number>();
 
@@ -65,7 +65,9 @@ export class VisualGenerationService {
     const transition = await db.$transaction(async (tx) => {
       for (const scene of scenes) await tx.pipelineDependency.upsert({ where: { videoProjectId_revision_key: { videoProjectId, revision: project.revision, key: dependencyKey(scene.sceneIndex) } }, create: { videoProjectId, revision: project.revision, key: dependencyKey(scene.sceneIndex), state: readyIndexes.has(scene.sceneIndex) ? "READY" : "PENDING" }, update: { state: readyIndexes.has(scene.sceneIndex) ? "READY" : "PENDING" } });
       const complete = readyIndexes.size === scenes.length;
-      const updated = await tx.videoProject.update({ where: { id: videoProjectId }, data: { visualStylePrefix: prefix, status: complete ? "VISUALS_READY" : "GENERATING_VISUALS", currentStage: complete ? "VISUALS_READY" : "VISUALS", progress: complete ? 50 : 35, errorCode: null, errorMessage: null } });
+      const voice = await tx.pipelineDependency.findUnique({ where: { videoProjectId_revision_key: { videoProjectId, revision: project.revision, key: "voice-track" } } });
+      const voiceReady = voice?.state === "READY";
+      const updated = await tx.videoProject.update({ where: { id: videoProjectId }, data: { visualStylePrefix: prefix, status: complete ? (voiceReady ? "VOICE_READY" : "VISUALS_READY") : "GENERATING_VISUALS", currentStage: complete ? (voiceReady ? "VOICE_READY" : "VISUALS_READY") : "VISUALS", progress: complete ? (voiceReady ? 65 : 50) : 35, errorCode: null, errorMessage: null } });
       const event = await tx.pipelineEvent.create({ data: { videoProjectId, stage: "VISUALS", eventType: complete ? "visuals.completed" : "visuals.started", progress: updated.progress, message: complete ? `${scenes.length} visuals ready` : `${scenes.length - readyIndexes.size} visual jobs queued`, metadata: { revision: project.revision, sceneCount: scenes.length, reused: reusedIndexes.size } } });
       return { project: updated, event: mapEvent(event) };
     });
@@ -115,6 +117,7 @@ export class VisualGenerationService {
       const scenes = await tx.scene.findMany({ where: { videoProjectId, revision: project.revision }, orderBy: { sceneIndex: "asc" } });
       if (!scenes.some((scene) => scene.sceneIndex === targetIndex)) throw new DomainError("SCENE_NOT_FOUND", "Scene was not found");
       const assets = await tx.asset.findMany({ where: { videoProjectId, revision: project.revision, type: "scene-image", active: true } });
+      const voiceTrack = await tx.voiceTrack.findUnique({ where: { videoProjectId_revision: { videoProjectId, revision: project.revision } }, include: { asset: true } });
       const revision = project.revision + 1;
       const sceneMap = new Map<number, string>();
       const clonedAssetIds = new Map<number, string>();
@@ -131,6 +134,11 @@ export class VisualGenerationService {
         clonedAssetIds.set(index, cloned.id);
       }
       for (const scene of scenes) await tx.pipelineDependency.create({ data: { videoProjectId, revision, key: dependencyKey(scene.sceneIndex), state: scene.sceneIndex === targetIndex ? "PENDING" : "READY", assetId: scene.sceneIndex === targetIndex ? undefined : clonedAssetIds.get(scene.sceneIndex) } });
+      if (voiceTrack) {
+        const voiceAsset = await tx.asset.create({ data: { videoProjectId, parentAssetId: voiceTrack.asset.id, lineageKey: voiceTrack.asset.lineageKey, source: "reused", type: voiceTrack.asset.type, lifecycle: voiceTrack.asset.lifecycle, provider: voiceTrack.asset.provider, objectKey: voiceTrack.asset.objectKey, mimeType: voiceTrack.asset.mimeType, hash: voiceTrack.asset.hash, sizeBytes: voiceTrack.asset.sizeBytes, version: voiceTrack.asset.version, revision, active: true, metadata: voiceTrack.asset.metadata as Prisma.InputJsonValue | undefined } });
+        await tx.voiceTrack.create({ data: { videoProjectId, assetId: voiceAsset.id, provider: voiceTrack.provider, model: voiceTrack.model, voiceId: voiceTrack.voiceId, durationMs: voiceTrack.durationMs, sampleRate: voiceTrack.sampleRate, channels: voiceTrack.channels, revision, version: voiceTrack.version, active: true, metadata: voiceTrack.metadata as Prisma.InputJsonValue | undefined } });
+        await tx.pipelineDependency.create({ data: { videoProjectId, revision, key: "voice-track", state: "READY", assetId: voiceAsset.id } });
+      }
       const updated = await tx.videoProject.update({ where: { id: videoProjectId }, data: { revision, status: "GENERATING_VISUALS", currentStage: `VISUAL_${targetIndex + 1}`, progress: 35, errorCode: null, errorMessage: null } });
       const event = mapEvent(await tx.pipelineEvent.create({ data: { videoProjectId, stage: "VISUALS", eventType, progress: 35, metadata: { revision, sceneIndex: targetIndex } } }));
       return { project: updated, revision, event };
@@ -160,8 +168,10 @@ export class VisualAssetWriter {
       const dependencies = await tx.pipelineDependency.findMany({ where: { videoProjectId: input.videoProjectId, revision: input.revision, key: { startsWith: "scene-visual:" } } });
       const ready = dependencies.filter((item) => item.state === "READY").length;
       const complete = dependencies.length > 0 && ready === dependencies.length;
-      const progress = complete ? 50 : 35 + Math.round(15 * ready / Math.max(1, dependencies.length));
-      await tx.videoProject.update({ where: { id: input.videoProjectId }, data: { status: complete ? "VISUALS_READY" : "GENERATING_VISUALS", currentStage: complete ? "VISUALS_READY" : "VISUALS", progress } });
+      const voice = await tx.pipelineDependency.findUnique({ where: { videoProjectId_revision_key: { videoProjectId: input.videoProjectId, revision: input.revision, key: "voice-track" } } });
+      const voiceReady = voice?.state === "READY";
+      const progress = complete ? (voiceReady ? 65 : 50) : 35 + Math.round(15 * ready / Math.max(1, dependencies.length));
+      await tx.videoProject.update({ where: { id: input.videoProjectId }, data: { status: complete ? (voiceReady ? "VOICE_READY" : "VISUALS_READY") : "GENERATING_VISUALS", currentStage: complete ? (voiceReady ? "VOICE_READY" : "VISUALS_READY") : "VISUALS", progress } });
       const event = mapEvent(await tx.pipelineEvent.create({ data: { videoProjectId: input.videoProjectId, stage: "VISUALS", eventType: complete ? "visuals.completed" : "visual.completed", progress, message: complete ? `${ready} visuals ready` : `Scene ${input.sceneIndex + 1} visual ready`, metadata: { revision: input.revision, sceneIndex: input.sceneIndex, assetId: asset.id, version } } }));
       return { asset, event };
     });

@@ -6,7 +6,7 @@ import { requireUser } from "../../../lib/auth";
 import { Button } from "../../../components/ui/button";
 
 function statusStyle(status: string) {
-  if (["SCRIPT_READY", "VISUALS_READY"].includes(status)) return "bg-[#d7ff62]/10 text-[#d7ff62]";
+  if (["SCRIPT_READY", "VISUALS_READY", "VOICE_READY"].includes(status)) return "bg-[#d7ff62]/10 text-[#d7ff62]";
   if (status === "FAILED") return "bg-red-500/10 text-red-300";
   return "bg-sky-500/10 text-sky-300";
 }

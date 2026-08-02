@@ -46,7 +46,11 @@ export class BullQueueBroker implements QueueBroker {
   }
   async enqueue<T>(domain: QueueDomain, job: QueueJob<T>) {
     const jobId = toBullJobId(job.id);
-    const existing = await this.queues[domain].getJob(jobId); if (existing) return false;
+    const existing = await this.queues[domain].getJob(jobId);
+    if (existing) {
+      if (await existing.getState() !== "failed") return false;
+      await existing.remove();
+    }
     const options: JobsOptions = { jobId, attempts: job.attempts ?? 3, backoff: { type: "exponential", delay: 1000 }, removeOnComplete: 1000 };
     await this.queues[domain].add(job.name, job.data, options); return true;
   }

@@ -1,15 +1,15 @@
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { AlertTriangle, ArrowLeft, Check, Clock3, FileText, ImageIcon, Lightbulb, ListVideo, LoaderCircle } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Check, Clock3, FileText, ImageIcon, Lightbulb, ListVideo, LoaderCircle, Mic2 } from "lucide-react";
 import { db } from "@faceless/db";
 import { requireUser } from "../../../../lib/auth";
-import { GenerateVisualsButton, SceneRegenerateButton, SceneVisualControls, VideoLiveRefresh, VideoRegenerateActions } from "../../../../components/video-generation-controls";
+import { GenerateVisualsButton, SceneRegenerateButton, SceneVisualControls, VideoLiveRefresh, VideoRegenerateActions, VoiceGenerationButton } from "../../../../components/video-generation-controls";
 
-const generating = new Set(["GENERATING", "GENERATING_TOPIC", "GENERATING_SCRIPT", "GENERATING_SCENES", "GENERATING_VISUALS"]);
+const generating = new Set(["GENERATING", "GENERATING_TOPIC", "GENERATING_SCRIPT", "GENERATING_SCENES", "GENERATING_VISUALS", "GENERATING_VOICE"]);
 
 function StatusPill({ status }: { status: string }) {
-  const color = status === "FAILED" ? "bg-red-500/10 text-red-300" : ["SCRIPT_READY", "VISUALS_READY"].includes(status) ? "bg-[#d7ff62]/10 text-[#d7ff62]" : "bg-sky-500/10 text-sky-300";
+  const color = status === "FAILED" ? "bg-red-500/10 text-red-300" : ["SCRIPT_READY", "VISUALS_READY", "VOICE_READY"].includes(status) ? "bg-[#d7ff62]/10 text-[#d7ff62]" : "bg-sky-500/10 text-sky-300";
   return <span className={`rounded-full px-2.5 py-1 text-[9px] font-bold tracking-wider ${color}`}>{status.replaceAll("_", " ")}</span>;
 }
 
@@ -18,10 +18,11 @@ export default async function VideoDetailPage({ params }: { params: Promise<{ id
   const user = await requireUser(`/videos/${id}`);
   const video = await db.videoProject.findFirst({ where: { id, series: { userId: user.id } }, include: { series: true, events: { orderBy: { createdAt: "desc" }, take: 30 } } });
   if (!video) notFound();
-  const [topic, scenes, assets] = await Promise.all([
+  const [topic, scenes, assets, voiceTrack] = await Promise.all([
     db.topicHistory.findUnique({ where: { videoProjectId_revision: { videoProjectId: video.id, revision: video.revision } } }),
     db.scene.findMany({ where: { videoProjectId: video.id, revision: video.revision }, orderBy: { sceneIndex: "asc" } }),
     db.asset.findMany({ where: { videoProjectId: video.id, revision: video.revision, type: "scene-image", active: true }, orderBy: { version: "desc" } }),
+    db.voiceTrack.findUnique({ where: { videoProjectId_revision: { videoProjectId: video.id, revision: video.revision } }, include: { asset: true } }),
   ]);
   const isActive = generating.has(video.status);
   const assetByScene = new Map(assets.map((asset) => [asset.sceneId, asset]));
@@ -63,10 +64,15 @@ export default async function VideoDetailPage({ params }: { params: Promise<{ id
             </div></article>;
           })}</div> : <p className="mt-5 flex items-center gap-2 text-sm text-[#747a6e]">{isActive && <LoaderCircle size={15} className="animate-spin" />}Waiting for scene decomposition.</p>}
         </section>
+
+        <section className="panel p-6 sm:p-8">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between"><div className="flex items-center gap-3"><div className="grid size-9 place-items-center rounded-lg bg-[#1c2018] text-[#d7ff62]"><Mic2 size={16} /></div><div><p className="text-[10px] font-bold uppercase tracking-[.18em] text-[#747a6e]">Voice track</p><h2 className="display text-xl font-bold">Narration audio</h2></div></div>{voiceTrack ? <VoiceGenerationButton videoId={video.id} regenerate /> : visualsReady && video.status !== "GENERATING_VOICE" ? <VoiceGenerationButton videoId={video.id} /> : null}</div>
+          {voiceTrack ? <div className="mt-6 rounded-xl border border-[#272a22] bg-[#11130f] p-5"><audio controls preload="metadata" src={`/api/assets/${voiceTrack.asset.id}`} className="w-full" /><div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-[10px] uppercase tracking-wider text-[#747a6e]"><span>v{voiceTrack.version}</span><span>{Math.round(voiceTrack.durationMs / 1_000)}s</span><span>48 kHz mono</span><span>{voiceTrack.provider}</span><span>{voiceTrack.voiceId}</span></div><p className="mt-4 text-[10px] leading-5 text-[#676d62]">This narration uses a synthetic AI-generated voice, not a human recording.</p></div> : video.status === "GENERATING_VOICE" ? <p className="mt-5 flex items-center gap-2 text-sm text-[#747a6e]"><LoaderCircle size={15} className="animate-spin" />Generating and normalizing the full narration…</p> : <p className="mt-5 text-sm leading-6 text-[#747a6e]">{visualsReady ? `Ready to synthesize the full script with ${video.series.voiceId}.` : "Complete all scene visuals before generating narration."}</p>}
+        </section>
       </main>
 
       <aside className="space-y-6">
-        <section className="panel p-6"><h2 className="display text-lg font-bold">Pipeline</h2><div className="mt-5 space-y-4">{[["Topic", Boolean(topic)], ["Script", Boolean(video.script)], ["Scenes", scenes.length > 0], ["Visuals", visualsReady]].map(([label, done]) => <div key={String(label)} className="flex items-center gap-3"><div className={`grid size-6 place-items-center rounded-full ${done ? "bg-[#d7ff62] text-[#11130d]" : "bg-[#1c2018] text-[#747a6e]"}`}>{done ? <Check size={13} /> : <span className="size-1.5 rounded-full bg-current" />}</div><span className={`text-xs font-semibold ${done ? "text-[#d8dcd1]" : "text-[#747a6e]"}`}>{label}</span></div>)}</div><div className="mt-6 h-1.5 overflow-hidden rounded-full bg-[#1c2018]"><div className="h-full rounded-full bg-[#d7ff62] transition-all" style={{ width: `${video.progress}%` }} /></div></section>
+        <section className="panel p-6"><h2 className="display text-lg font-bold">Pipeline</h2><div className="mt-5 space-y-4">{[["Topic", Boolean(topic)], ["Script", Boolean(video.script)], ["Scenes", scenes.length > 0], ["Visuals", visualsReady], ["Voice", Boolean(voiceTrack)]].map(([label, done]) => <div key={String(label)} className="flex items-center gap-3"><div className={`grid size-6 place-items-center rounded-full ${done ? "bg-[#d7ff62] text-[#11130d]" : "bg-[#1c2018] text-[#747a6e]"}`}>{done ? <Check size={13} /> : <span className="size-1.5 rounded-full bg-current" />}</div><span className={`text-xs font-semibold ${done ? "text-[#d8dcd1]" : "text-[#747a6e]"}`}>{label}</span></div>)}</div><div className="mt-6 h-1.5 overflow-hidden rounded-full bg-[#1c2018]"><div className="h-full rounded-full bg-[#d7ff62] transition-all" style={{ width: `${video.progress}%` }} /></div></section>
         <section className="panel p-6"><h2 className="display text-lg font-bold">Activity</h2><div className="mt-5 space-y-4">{video.events.map((event) => <div key={event.id} className="border-l border-[#30342a] pl-3"><p className="text-[10px] font-bold uppercase tracking-wider text-[#aeb69b]">{event.eventType.replaceAll(".", " ")}</p><p className="mt-1 text-[10px] text-[#676d62]">{event.message ?? event.stage} · {event.createdAt.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" })}</p></div>)}</div></section>
       </aside>
     </div>

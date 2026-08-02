@@ -37,3 +37,4 @@ export class RenderExecutionPolicy {
   isRetryable(failure: RenderFailure) { return ["transient_storage", "ffmpeg_crash", "filesystem", "timeout", "resource"].includes(failure); }
 }
 
+export * from "./audio";

@@ -1,12 +1,15 @@
-import { Prisma } from "@faceless/prisma-phase3";
+import { Prisma } from "@faceless/prisma-phase4";
 import {
   AIRouter,
   AIProviderRegistry,
   CircuitBreaker,
   DeterministicGenerationProvider,
   DeterministicImageProvider,
+  DeterministicTTSProvider,
   MemoryQuotaTracker,
   OpenAIResponsesProvider,
+  OpenAITTSProvider,
+  WindowsSapiTTSProvider,
   buildScenePrompt,
   buildScriptPrompt,
   buildTopicPrompt,
@@ -54,6 +57,14 @@ export function createGenerationRouter() {
     registry.register({ provider: new DeterministicGenerationProvider(), enabled: true, priority: 1, models: ["mock-structured-v2"] });
   }
   registry.register({ provider: new DeterministicImageProvider(), enabled: true, priority: 1, models: ["mock-portrait-v1"] });
+  if (config.AI_TTS_PROVIDER === "openai") {
+    if (!config.OPENAI_API_KEY) throw new DomainError("OPENAI_API_KEY_REQUIRED", "AI_TTS_PROVIDER=openai requires OPENAI_API_KEY");
+    registry.register({ provider: new OpenAITTSProvider(config.OPENAI_API_KEY, config.OPENAI_TTS_MODEL), enabled: true, priority: 1, models: [config.OPENAI_TTS_MODEL] });
+  } else if (config.AI_TTS_PROVIDER === "windows-sapi") {
+    registry.register({ provider: new WindowsSapiTTSProvider(), enabled: true, priority: 1, models: ["windows-system-speech"] });
+  } else {
+    registry.register({ provider: new DeterministicTTSProvider(), enabled: true, priority: 1, models: ["mock-narrator-v1"] });
+  }
   return new AIRouter(registry, new CircuitBreaker(), new MemoryQuotaTracker(), new PrismaUsageLedger());
 }
 
@@ -195,7 +206,7 @@ export class GenerationJobProcessor {
   private async scenes(data: GenerationJobData) {
     const project = await this.project(data);
     const existingPlan = await db.scene.findMany({ where: { videoProjectId: project.id, revision: data.revision }, orderBy: { sceneIndex: "asc" } });
-    if (existingPlan.length && ["SCRIPT_READY", "GENERATING_VISUALS", "VISUALS_READY"].includes(project.status)) {
+    if (existingPlan.length && ["SCRIPT_READY", "GENERATING_VISUALS", "VISUALS_READY", "GENERATING_VOICE", "VOICE_READY"].includes(project.status)) {
       await this.onScenePlanReady?.(data, false);
       return scenePlanOutputSchema.parse({ scenes: existingPlan.map((scene) => ({ narration: scene.narration, visualPrompt: scene.visualPrompt, duration: Math.round(scene.durationMs / 1000) })) });
     }
@@ -221,7 +232,7 @@ export class GenerationJobProcessor {
     const project = await this.project(data);
     const existing = await db.scene.findMany({ where: { videoProjectId: project.id, revision: data.revision }, orderBy: { sceneIndex: "asc" } });
     const completed = existing.find((scene) => scene.sceneIndex === data.sceneIndex);
-    if (completed && ["SCRIPT_READY", "GENERATING_VISUALS", "VISUALS_READY"].includes(project.status)) {
+    if (completed && ["SCRIPT_READY", "GENERATING_VISUALS", "VISUALS_READY", "GENERATING_VOICE", "VOICE_READY"].includes(project.status)) {
       await this.onScenePlanReady?.(data, true);
       return sceneOutputSchema.parse({ narration: completed.narration, visualPrompt: completed.visualPrompt, duration: Math.round(completed.durationMs / 1000) });
     }
@@ -234,7 +245,8 @@ export class GenerationJobProcessor {
       const fresh = await tx.videoProject.findUniqueOrThrow({ where: { id: project.id } });
       if (fresh.revision !== data.revision) throw new DomainError("STALE_REVISION", "Scene result is stale");
       await tx.scene.upsert({ where: { videoProjectId_revision_sceneIndex: { videoProjectId: project.id, revision: data.revision, sceneIndex: data.sceneIndex! } }, create: { videoProjectId: project.id, revision: data.revision, sceneIndex: data.sceneIndex!, narration: scene.narration, visualPrompt: scene.visualPrompt, durationMs: scene.duration * 1000 }, update: { narration: scene.narration, visualPrompt: scene.visualPrompt, durationMs: scene.duration * 1000 } });
-      await tx.videoProject.update({ where: { id: project.id }, data: { status: "SCRIPT_READY", currentStage: "SCRIPT_READY", progress: 35 } });
+      const completePlan = await tx.scene.findMany({ where: { videoProjectId: project.id, revision: data.revision }, orderBy: { sceneIndex: "asc" } });
+      await tx.videoProject.update({ where: { id: project.id }, data: { script: completePlan.map((item) => item.narration).join(" "), duration: Math.round(completePlan.reduce((sum, item) => sum + item.durationMs, 0) / 1_000), status: "SCRIPT_READY", currentStage: "SCRIPT_READY", progress: 35 } });
       return mapEvent(await tx.pipelineEvent.create({ data: { videoProjectId: project.id, stage: "SCENES", eventType: "scene.regenerated", progress: 35, metadata: { revision: data.revision, sceneIndex: data.sceneIndex } } }));
     });
     await publish(saved);

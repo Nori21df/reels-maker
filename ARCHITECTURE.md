@@ -1,6 +1,6 @@
 # FACELESS Architecture
 
-This document describes the platform through Phase 3. Architecture V4 is authoritative; earlier requirements supply detail where they do not conflict.
+This document describes the platform through Phase 4. Architecture V4 is authoritative; earlier requirements supply detail where they do not conflict.
 
 ## Principles
 
@@ -82,6 +82,10 @@ Business logic calls `AIRouter.execute(task)` only. The router filters registere
 
 Phase 3 registers an image capability independently from the LLM capability. `generate-visual` jobs combine a project-level visual style prefix with the scene prompt, request a portrait image through the router, write bytes through `StorageProvider`, then atomically persist an `Asset`, resolve the scene dependency, update progress, and emit SSE state. The free provider produces deterministic WebP fixtures; provider selection remains configuration-driven.
 
+Phase 4 registers TTS independently from both LLM and image capabilities. `VoiceGenerationService` persists `voice-track=PENDING` before enqueueing `voice:{videoProjectId}:{revision}`. The generation worker synthesizes the complete narration through `AIRouter`, normalizes the provider output with FFmpeg, validates mono 48 kHz audio with ffprobe, writes the immutable WAV through `StorageProvider`, and commits `Asset`, `VoiceTrack`, dependency, project status, and event before publishing SSE. `VOICE_READY` is reached at 65%.
+
+The provider-neutral Series voice IDs map inside adapters. Windows SAPI supplies free offline speech on Windows; the deterministic mock keeps tests portable; OpenAI uses the Audio speech endpoint when explicitly configured. All successful providers record `TTS` usage in `AUDIO_SECOND`. The UI discloses that playback is synthetic.
+
 Scene image lineages use `scene:{index}:image`. Regeneration creates a new project revision and a new asset version for only the selected lineage. Unchanged current assets receive revision-specific metadata rows pointing to the same immutable object, avoiding duplicate generation and storage. Uploads follow the same path after server-side MIME, size, decode, and 1080×1920 normalization checks. Removing an image creates a revision with that lineage intentionally absent; historical objects remain immutable for audit and a missing-visual retry restores only that dependency.
 
 Logical deterministic job identities retain their readable colon-delimited architecture form. The BullMQ broker encodes those identities as base64url before using them as custom queue IDs because BullMQ reserves `:` in custom IDs.
@@ -100,6 +104,8 @@ Logical deterministic job identities retain their readable colon-delimited archi
 
 Stale jobs cannot activate assets for a newer revision.
 
+Whole narration uses lineage `narration:voice`. Explicit narration regeneration creates a project revision and a new immutable voice version while reusing current scene visuals. Image-only replacement creates a revision-specific `VoiceTrack` metadata row pointing to the same immutable audio object, so it invokes neither TTS nor additional TTS cost. Scene narration regeneration rebuilds the canonical full script and invalidates the voice dependency.
+
 ## Realtime state
 
 On SSE connect, the route first returns a snapshot reconstructed from PostgreSQL and then subscribes to Redis Pub/Sub. Event loss therefore cannot corrupt the UI. Event persistence precedes publication.
@@ -110,4 +116,4 @@ Provider secrets and encrypted OAuth credentials stay server-side. API inputs ar
 
 ## Current deliberate limits
 
-No TTS, subtitle alignment, FFmpeg media rendering, social API connection, or production scheduler is implemented yet. Mocks prove script and visual behavior without paid credentials. The S3-compatible adapter is present but local storage is the development default.
+No subtitle alignment, final FFmpeg video composition, social API connection, or production scheduler is implemented yet. FFmpeg is currently limited to narration normalization. Mocks prove text/image/audio behavior without paid credentials, Windows can synthesize speech locally, and the S3-compatible adapter is present while local storage remains the development default.

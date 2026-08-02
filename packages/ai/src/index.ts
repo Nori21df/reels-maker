@@ -131,3 +131,4 @@ export class MockAIProvider implements AIProvider {
 
 export * from "./generation";
 export * from "./images";
+export * from "./tts";
