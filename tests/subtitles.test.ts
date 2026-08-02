@@ -24,19 +24,20 @@ describe("Phase 5 subtitle timing", () => {
     expect(words[1].endMs).toBeLessThanOrEqual(words[2].startMs);
   });
 
-  it("groups short-form cues into no more than five words", () => {
+  it("groups short-form cues within four words and a safe line width", () => {
     const words = Array.from({ length: 11 }, (_, index) => ({ text: `word${index}`, startMs: index * 200, endMs: index * 200 + 180 }));
-    const cues = buildSubtitleCues(words, 5);
-    expect(cues.map((cue) => cue.words.length)).toEqual([5, 5, 1]);
+    const cues = buildSubtitleCues(words);
+    expect(cues.every((cue) => cue.words.length <= 4 && cue.text.length <= 24)).toBe(true);
   });
 
   it("emits portrait ASS with safe margins and karaoke word highlighting", () => {
     const ass = generateAssSubtitles(buildSubtitleCues(recognized));
     expect(ass).toContain("PlayResX: 1080");
     expect(ass).toContain("PlayResY: 1920");
-    expect(ass).toContain("Style: ShortBold");
-    expect(ass).toContain("{\\kf26}What");
-    expect(ass).toContain("Dialogue: 0,0:00:00.12,0:00:01.65");
+    expect(ass).toContain("Style: CleanPop,Arial,64");
+    expect(ass).toContain("{\\c&H0000FFFF&}What");
+    expect(ass).not.toContain("\\kf");
+    expect(ass).toContain("Dialogue: 0,0:00:00.12,0:00:00.42");
   });
 
   it("rejects overlapping fake timing data", () => {

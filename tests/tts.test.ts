@@ -47,6 +47,6 @@ describe("Phase 4 text to speech", () => {
     expect(result.usage.estimatedCostUsd).toBe(0);
     expect(fetchMock).toHaveBeenCalledWith("http://127.0.0.1:8100/synthesize", expect.objectContaining({ method: "POST" }));
     const body = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
-    expect(body).toMatchObject({ language: "English", instruct: "male, young adult, low pitch, American accent" });
+    expect(body).toMatchObject({ language: "English", instruct: "male, middle-aged, moderate pitch, American accent" });
   });
 });

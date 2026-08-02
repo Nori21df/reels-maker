@@ -41,6 +41,6 @@ describe("social, publish, and analytics isolation", () => {
   });
 
   it("defines all workload and DLQ names", () => {
-    expect(Object.values(queueNames)).toEqual(expect.arrayContaining(["generation-queue", "render-queue", "publish-queue", "analytics-queue", "generation-dlq", "render-dlq", "publish-dlq", "analytics-dlq"]));
+    expect(Object.values(queueNames)).toEqual(expect.arrayContaining(["generation-queue-v2", "render-queue", "publish-queue", "analytics-queue", "generation-dlq", "render-dlq", "publish-dlq", "analytics-dlq"]));
   });
 });

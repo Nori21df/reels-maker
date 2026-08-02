@@ -3,7 +3,7 @@ import IORedis from "ioredis";
 import { DomainError } from "@faceless/shared";
 
 export const queueNames = {
-  generation: "generation-queue", render: "render-queue", publish: "publish-queue", analytics: "analytics-queue",
+  generation: "generation-queue-v2", render: "render-queue", publish: "publish-queue", analytics: "analytics-queue",
   generationDlq: "generation-dlq", renderDlq: "render-dlq", publishDlq: "publish-dlq", analyticsDlq: "analytics-dlq",
 } as const;
 export type QueueDomain = "generation" | "render" | "publish" | "analytics";

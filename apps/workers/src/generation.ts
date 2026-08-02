@@ -1,6 +1,6 @@
 import "./env";
 import { getConfig } from "@faceless/config";
-import { createConfiguredStorage, createConfiguredSubtitleAlignmentProvider, createGenerationRouter, createVideoRenderService, GenerationJobProcessor, SubtitleGenerationService, SubtitleJobProcessor, VisualGenerationService, VisualJobProcessor, VoiceJobProcessor, type GenerationJobData, type SubtitleJobData, type VisualJobData, type VoiceJobData } from "@faceless/pipeline";
+import { createConfiguredStorage, createConfiguredSubtitleAlignmentProvider, createGenerationRouter, createVideoRenderService, GenerationJobProcessor, subtitlePresetVersion, SubtitleGenerationService, SubtitleJobProcessor, VisualGenerationService, VisualJobProcessor, VoiceJobProcessor, type GenerationJobData, type SubtitleJobData, type VisualJobData, type VoiceJobData } from "@faceless/pipeline";
 import { BullQueueBroker, createWorker } from "@faceless/queue";
 import { logger } from "@faceless/shared";
 
@@ -28,4 +28,4 @@ const worker = createWorker("generation", async (job) => {
   return result;
 }, config.GENERATION_WORKER_CONCURRENCY, config.REDIS_URL);
 worker.on("failed", (job, error) => logger.error({ domain: "generation", jobId: job?.id, error: error.message }, "job.failure"));
-logger.info({ domain: "generation", concurrency: config.GENERATION_WORKER_CONCURRENCY }, "worker.startup");
+logger.info({ domain: "generation", concurrency: config.GENERATION_WORKER_CONCURRENCY, subtitlePreset: subtitlePresetVersion }, "worker.startup");

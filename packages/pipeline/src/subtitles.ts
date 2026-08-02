@@ -18,6 +18,7 @@ export interface SubtitleAlignmentProvider {
 
 const subtitleDependencyKey = "subtitles";
 const subtitleLineageKey = "subtitles:ass";
+export const subtitlePresetVersion = "clean-pop-v2";
 
 function mapEvent(row: { id: string; videoProjectId: string; stage: string; eventType: string; progress: number; message: string | null; metadata: Prisma.JsonValue | null; createdAt: Date }): PipelineEvent {
   return { id: row.id, videoProjectId: row.videoProjectId, stage: row.stage, type: row.eventType, progress: row.progress, message: row.message ?? undefined, metadata: row.metadata as Record<string, unknown> | undefined, createdAt: row.createdAt };
@@ -112,20 +113,26 @@ export function reconcileTranscriptTimings(transcript: string, recognized: WordT
   return validateWordTimings(aligned as WordTiming[], durationMs);
 }
 
-export function buildSubtitleCues(words: WordTiming[], maxWords = 5): SubtitleCueData[] {
-  if (maxWords < 1 || maxWords > 5) throw new DomainError("INVALID_SUBTITLE_PRESET", "Subtitle cues must contain 1 to 5 words");
+export function buildSubtitleCues(words: WordTiming[], maxWords = 4, maxCharacters = 24): SubtitleCueData[] {
+  if (maxWords < 1 || maxWords > 4 || maxCharacters < 12 || maxCharacters > 32) throw new DomainError("INVALID_SUBTITLE_PRESET", "Subtitle cues must contain 1 to 4 words within a safe line width");
   const cues: SubtitleCueData[] = [];
   let current: WordTiming[] = [];
+  const flush = () => {
+    if (!current.length) return;
+    cues.push({ startMs: current[0].startMs, endMs: current.at(-1)!.endMs, text: current.map((item) => item.text).join(" "), words: current });
+    current = [];
+  };
   for (const word of words) {
+    const candidate = [...current, word].map((item) => item.text).join(" ");
+    if (current.length && candidate.length > maxCharacters) flush();
     current.push(word);
     const punctuationBreak = /[.!?;:]$/u.test(word.text);
-    const durationBreak = word.endMs - current[0].startMs >= 1_800;
+    const durationBreak = word.endMs - current[0].startMs >= 1_600;
     if (current.length >= maxWords || punctuationBreak || durationBreak) {
-      cues.push({ startMs: current[0].startMs, endMs: current.at(-1)!.endMs, text: current.map((item) => item.text).join(" "), words: current });
-      current = [];
+      flush();
     }
   }
-  if (current.length) cues.push({ startMs: current[0].startMs, endMs: current.at(-1)!.endMs, text: current.map((item) => item.text).join(" "), words: current });
+  flush();
   return cues;
 }
 
@@ -143,11 +150,12 @@ function assText(value: string) {
 }
 
 export function generateAssSubtitles(cues: SubtitleCueData[]) {
-  const header = `[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\nScaledBorderAndShadow: yes\nWrapStyle: 2\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: ShortBold,Arial,72,&H00FFFFFF,&H0000FFFF,&H00101010,&H90000000,-1,0,0,0,100,100,0,0,1,7,2,2,90,90,250,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text`;
-  const events = cues.map((cue) => {
-    const karaoke = cue.words.map((word) => `{\\kf${Math.max(1, Math.round((word.endMs - word.startMs) / 10))}}${assText(word.text)}`).join(" ");
-    return `Dialogue: 0,${assTime(cue.startMs)},${assTime(cue.endMs)},ShortBold,,0,0,0,,${karaoke}`;
-  });
+  const header = `[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\nScaledBorderAndShadow: yes\nWrapStyle: 0\nKerning: yes\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: CleanPop,Arial,64,&H00FFFFFF,&H00FFFFFF,&H00101010,&H80000000,-1,0,0,0,100,100,0,0,1,4,0,2,130,130,280,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text`;
+  const events = cues.flatMap((cue) => cue.words.map((word, activeIndex) => {
+    const endMs = Math.max(word.startMs + 10, cue.words[activeIndex + 1]?.startMs ?? cue.endMs);
+    const line = cue.words.map((item, index) => `{\\c&${index === activeIndex ? "H0000FFFF" : "H00FFFFFF"}&}${assText(item.text)}`).join(" ");
+    return `Dialogue: 0,${assTime(word.startMs)},${assTime(endMs)},CleanPop,,0,0,0,,${line}`;
+  }));
   return `${header}\n${events.join("\n")}\n`;
 }
 
@@ -223,7 +231,7 @@ export class SubtitleJobProcessor {
       const audio = await this.storage.getObject(voice.asset.objectKey);
       const rawWords = providerWords?.length ? providerWords : await this.aligner.align({ audio, transcript: project.script, language: project.series.language });
       const words = providerWords?.length ? validateWordTimings(rawWords, voice.durationMs) : reconcileTranscriptTimings(project.script, rawWords, voice.durationMs);
-      const cues = buildSubtitleCues(words);
+      const cues = buildSubtitleCues(words, 4, 24);
       const ass = Buffer.from(generateAssSubtitles(cues), "utf8");
       const latest = await db.subtitleTrack.aggregate({ where: { videoProjectId: project.id }, _max: { version: true } });
       const version = (latest._max.version ?? 0) + 1;
@@ -235,8 +243,8 @@ export class SubtitleJobProcessor {
         const parent = await tx.asset.findFirst({ where: { videoProjectId: project.id, lineageKey: subtitleLineageKey, active: true }, orderBy: { version: "desc" } });
         await tx.asset.updateMany({ where: { videoProjectId: project.id, lineageKey: subtitleLineageKey, active: true }, data: { active: false } });
         await tx.subtitleTrack.updateMany({ where: { videoProjectId: project.id, active: true }, data: { active: false } });
-        const asset = await tx.asset.create({ data: { videoProjectId: project.id, parentAssetId: parent?.id, lineageKey: subtitleLineageKey, source: "generated", type: "subtitle-ass", lifecycle: "INTERMEDIATE", provider: providerWords?.length ? voice.provider : this.aligner.id, objectKey: stored.key, mimeType: stored.contentType, hash: stored.hash, sizeBytes: stored.size, version, revision: data.revision, active: true, metadata: { cueCount: cues.length, wordCount: words.length, preset: "short-bold", alignmentModel: providerWords?.length ? voice.model : this.aligner.model } } });
-        const track = await tx.subtitleTrack.create({ data: { videoProjectId: project.id, assetId: asset.id, provider: providerWords?.length ? voice.provider : this.aligner.id, model: providerWords?.length ? voice.model : this.aligner.model, durationMs: voice.durationMs, revision: data.revision, version, active: true, metadata: { wordCount: words.length, highlightedWords: true }, cues: { create: cues.map((cue, cueIndex) => ({ videoProjectId: project.id, revision: data.revision, cueIndex, startMs: cue.startMs, endMs: cue.endMs, text: cue.text, wordData: cue.words as Prisma.InputJsonValue })) } } });
+        const asset = await tx.asset.create({ data: { videoProjectId: project.id, parentAssetId: parent?.id, lineageKey: subtitleLineageKey, source: "generated", type: "subtitle-ass", lifecycle: "INTERMEDIATE", provider: providerWords?.length ? voice.provider : this.aligner.id, objectKey: stored.key, mimeType: stored.contentType, hash: stored.hash, sizeBytes: stored.size, version, revision: data.revision, active: true, metadata: { cueCount: cues.length, wordCount: words.length, preset: subtitlePresetVersion, alignmentModel: providerWords?.length ? voice.model : this.aligner.model } } });
+        const track = await tx.subtitleTrack.create({ data: { videoProjectId: project.id, assetId: asset.id, provider: providerWords?.length ? voice.provider : this.aligner.id, model: providerWords?.length ? voice.model : this.aligner.model, preset: subtitlePresetVersion, durationMs: voice.durationMs, revision: data.revision, version, active: true, metadata: { wordCount: words.length, highlightedWords: true, maxWords: 4, maxCharacters: 24 }, cues: { create: cues.map((cue, cueIndex) => ({ videoProjectId: project.id, revision: data.revision, cueIndex, startMs: cue.startMs, endMs: cue.endMs, text: cue.text, wordData: cue.words as Prisma.InputJsonValue })) } } });
         await tx.pipelineDependency.upsert({ where: { videoProjectId_revision_key: { videoProjectId: project.id, revision: data.revision, key: subtitleDependencyKey } }, create: { videoProjectId: project.id, revision: data.revision, key: subtitleDependencyKey, state: "READY", assetId: asset.id }, update: { state: "READY", assetId: asset.id } });
         await tx.videoProject.update({ where: { id: project.id }, data: { status: "SUBTITLES_READY", currentStage: "SUBTITLES_READY", progress: 75, errorCode: null, errorMessage: null } });
         const event = mapEvent(await tx.pipelineEvent.create({ data: { videoProjectId: project.id, stage: "SUBTITLES", eventType: "subtitles.completed", progress: 75, message: `${cues.length} timed cues ready`, metadata: { revision: data.revision, assetId: asset.id, subtitleTrackId: track.id, provider: track.provider, version } } }));

@@ -6,9 +6,9 @@ export const voiceIds = ["narrator-male-warm", "narrator-female-clear", "narrato
 export type VoiceId = typeof voiceIds[number];
 
 export const voiceCatalog: Record<VoiceId, { label: string; openAIVoice: string; omniVoiceDesign: string; instructions: string }> = {
-  "narrator-male-warm": { label: "Male · Warm narrator", openAIVoice: "cedar", omniVoiceDesign: "male, young adult, low pitch, American accent", instructions: "Speak as a warm, confident documentary narrator with natural pacing and clear articulation." },
+  "narrator-male-warm": { label: "Male · Warm narrator", openAIVoice: "cedar", omniVoiceDesign: "male, middle-aged, moderate pitch, American accent", instructions: "Speak as a warm, confident documentary narrator with natural pacing and clear articulation." },
   "narrator-female-clear": { label: "Female · Clear documentary", openAIVoice: "marin", omniVoiceDesign: "female, young adult, moderate pitch, American accent", instructions: "Speak as a clear, composed documentary narrator with precise articulation and a natural pace." },
-  "narrator-male-deep": { label: "Male · Deep cinematic", openAIVoice: "onyx", omniVoiceDesign: "male, middle-aged, very low pitch, American accent", instructions: "Speak in a deep cinematic narration style with measured pacing, restrained drama, and clear articulation." },
+  "narrator-male-deep": { label: "Male · Deep cinematic", openAIVoice: "onyx", omniVoiceDesign: "male, middle-aged, low pitch, American accent", instructions: "Speak in a deep cinematic narration style with measured pacing, restrained drama, and clear articulation." },
 };
 
 export const ttsInputSchema = z.object({

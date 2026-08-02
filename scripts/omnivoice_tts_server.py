@@ -15,7 +15,10 @@ from omnivoice import OmniVoice
 MODEL_ID = os.environ.get("OMNIVOICE_TTS_MODEL", "k2-fsa/OmniVoice")
 HOST = os.environ.get("OMNIVOICE_TTS_HOST", "127.0.0.1")
 PORT = int(os.environ.get("OMNIVOICE_TTS_PORT", "8100"))
-NUM_STEPS = int(os.environ.get("OMNIVOICE_TTS_NUM_STEPS", "16"))
+NUM_STEPS = int(os.environ.get("OMNIVOICE_TTS_NUM_STEPS", "32"))
+GUIDANCE_SCALE = float(os.environ.get("OMNIVOICE_TTS_GUIDANCE_SCALE", "2.0"))
+CHUNK_DURATION = float(os.environ.get("OMNIVOICE_TTS_CHUNK_DURATION", "12.0"))
+CHUNK_THRESHOLD = float(os.environ.get("OMNIVOICE_TTS_CHUNK_THRESHOLD", "18.0"))
 
 
 def log(event: str, **details: object) -> None:
@@ -47,13 +50,16 @@ class Runtime:
                 language=language,
                 instruct=instruct,
                 num_step=NUM_STEPS,
+                guidance_scale=GUIDANCE_SCALE,
+                audio_chunk_duration=CHUNK_DURATION,
+                audio_chunk_threshold=CHUNK_THRESHOLD,
                 postprocess_output=True,
             )
         waveform = audios[0]
         audio = io.BytesIO()
         sf.write(audio, waveform, self.model.sampling_rate, format="WAV", subtype="PCM_16")
         duration_ms = round(len(waveform) / self.model.sampling_rate * 1000)
-        log("synthesis.completed", language=language, durationMs=duration_ms, numSteps=NUM_STEPS, elapsedSeconds=round(time.perf_counter() - started, 2))
+        log("synthesis.completed", language=language, durationMs=duration_ms, numSteps=NUM_STEPS, guidanceScale=GUIDANCE_SCALE, chunkDuration=CHUNK_DURATION, elapsedSeconds=round(time.perf_counter() - started, 2))
         return audio.getvalue(), duration_ms
 
 class Handler(BaseHTTPRequestHandler):
@@ -74,7 +80,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path != "/health":
             self.send_json(404, {"error": "not found"})
             return
-        self.send_json(200, {"status": "ready", "model": MODEL_ID, "device": self.runtime.device, "numSteps": NUM_STEPS})
+        self.send_json(200, {"status": "ready", "model": MODEL_ID, "device": self.runtime.device, "numSteps": NUM_STEPS, "guidanceScale": GUIDANCE_SCALE, "chunkDuration": CHUNK_DURATION, "chunkThreshold": CHUNK_THRESHOLD})
 
     def do_POST(self) -> None:
         if self.path != "/synthesize":

@@ -41,9 +41,9 @@ async function main() {
     await processor.process(subtitleJob.data as { videoProjectId: string; revision: number; userId: string });
 
     const first = await db.videoProject.findUniqueOrThrow({ where: { id: project.id }, include: { subtitleTracks: { include: { asset: true, cues: { orderBy: { cueIndex: "asc" } } } } } });
-    if (first.status !== "SUBTITLES_READY" || first.subtitleTracks.length !== 1 || first.subtitleTracks[0].cues.some((cue) => cue.text.split(/\s+/u).length > 5)) throw new Error("Initial subtitle lifecycle failed");
+    if (first.status !== "SUBTITLES_READY" || first.subtitleTracks.length !== 1 || first.subtitleTracks[0].cues.some((cue) => cue.text.split(/\s+/u).length > 4 || cue.text.length > 24)) throw new Error("Initial subtitle lifecycle failed");
     const ass = (await storage.getObject(first.subtitleTracks[0].asset.objectKey)).toString("utf8");
-    if (!ass.includes("PlayResY: 1920") || !ass.includes("{\\kf")) throw new Error("ASS preset or word highlighting is missing");
+    if (!ass.includes("PlayResY: 1920") || !ass.includes("Style: CleanPop") || !ass.includes("{\\c&H0000FFFF&}")) throw new Error("ASS preset or word highlighting is missing");
 
     await subtitleService.start(user.id, project.id, { force: true });
     const jobs = queues.jobs("generation").filter((job) => job.name === "generate-subtitles");
