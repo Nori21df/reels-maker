@@ -100,9 +100,8 @@ On SSE connect, the route first returns a snapshot reconstructed from PostgreSQL
 
 ## Security boundary
 
-Provider secrets and encrypted OAuth credentials stay server-side. API inputs will be Zod-validated and resource access authorized by user ID. Phase 0 supplies token lifecycle contracts and mock adapters; Auth.js UI and user flows begin with Phase 1.
+Provider secrets and encrypted OAuth credentials stay server-side. API inputs are Zod-validated and every Series query includes the authenticated `userId`. Phase 1 uses Auth.js JWT sessions, a development-only credentials provider, and optional Google OAuth. The development provider is rejected in production unless an explicit one-process smoke-test override is supplied.
 
 ## Phase 0 deliberate limits
 
-No Series CRUD, real AI provider, FFmpeg media rendering, social API connection, or production scheduler is implemented. Mocks prove architectural behavior without paid credentials. The S3-compatible adapter is present but local storage is the development default.
-
+No real AI provider, FFmpeg media rendering, social API connection, or production scheduler is implemented. Mocks prove architectural behavior without paid credentials. The S3-compatible adapter is present but local storage is the development default. Series CRUD is now implemented as the Phase 1 product layer.

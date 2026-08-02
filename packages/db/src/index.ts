@@ -68,3 +68,5 @@ export class PrismaPipelineEventStore implements PipelineEventStore {
     }));
   }
 }
+
+export * from "./series";

@@ -14,11 +14,19 @@
 
 Exit gate: typecheck, lint, tests, production build, plus the final Phase 0 architecture acceptance suite. The native Windows runtime has passed migration, health, and four-queue smoke tests.
 
-## Phase 1 — Series management
+## Phase 1 — Series management (complete)
 
-Series CRUD, pause/resume, persisted configuration, Auth.js authorization, and dashboard counts. No AI generation.
+- [x] Auth.js sign-in and protected workspace
+- [x] User-scoped authorization for pages and APIs
+- [x] Create, view, edit, delete, pause, and resume Series
+- [x] Persist every Series setting in PostgreSQL
+- [x] Dashboard counts from durable product state
+- [x] Responsive empty, list, detail, and form states
+- [x] Validation, ownership, reload, and lifecycle acceptance tests
 
-## Phase 2 — Script engine
+No AI generation is included.
+
+## Phase 2 — Script engine (next)
 
 Topic, hook, script, and scene-plan jobs through the AI router, deterministic mock provider, one configured real LLM adapter, revision-aware regeneration.
 

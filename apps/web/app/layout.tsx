@@ -6,11 +6,10 @@ const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
 const manrope = Manrope({ subsets: ["latin"], variable: "--font-manrope" });
 
 export const metadata: Metadata = {
-  title: "Faceless — Video automation, without the busywork",
-  description: "A production foundation for creating, rendering, publishing, and learning from short-form video.",
+  title: "Faceless — Your automated short-video studio",
+  description: "Build reusable content systems for creating, rendering, and publishing short-form video.",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return <html lang="en"><body className={`${inter.variable} ${manrope.variable}`}>{children}</body></html>;
 }
-
