@@ -1,0 +1,10 @@
+@import "tailwindcss";
+
+:root { color-scheme: dark; --ink: #070807; --panel: #11120f; --line: #252820; --lime: #d7ff62; --muted: #929789; }
+* { box-sizing: border-box; }
+html { background: var(--ink); }
+body { margin: 0; background: var(--ink); color: #f5f7ef; font-family: var(--font-inter), sans-serif; }
+button, a { font: inherit; }
+.display { font-family: var(--font-manrope), sans-serif; letter-spacing: -0.04em; }
+.grid-bg { background-image: linear-gradient(rgba(255,255,255,.025) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.025) 1px, transparent 1px); background-size: 48px 48px; }
+@media (prefers-reduced-motion: no-preference) { .pulse-dot { animation: pulse 2s ease-in-out infinite; } @keyframes pulse { 50% { box-shadow: 0 0 0 7px rgba(215,255,98,0); } 0%,100% { box-shadow: 0 0 0 0 rgba(215,255,98,.3); } } }

@@ -1,0 +1,337 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum VideoStatus {
+  DRAFT
+  GENERATING
+  RENDER_QUEUED
+  RENDERING
+  READY
+  SCHEDULED
+  PUBLISHING
+  PUBLISHED
+  FAILED
+}
+enum DependencyState {
+  PENDING
+  RUNNING
+  READY
+  DIRTY
+  INVALID
+  FAILED
+}
+enum AssetLifecycle {
+  SOURCE
+  INTERMEDIATE
+  FINAL
+  CACHE
+  TEMPORARY
+}
+enum JobStatus {
+  PENDING
+  QUEUED
+  RUNNING
+  READY
+  FAILED
+  REAUTH_REQUIRED
+}
+enum DeadLetterStatus {
+  OPEN
+  RETRIED
+  RESOLVED
+  DISCARDED
+}
+enum UsageCategory {
+  LLM
+  IMAGE_GENERATION
+  TTS
+  VIDEO_GENERATION
+  RENDER_CPU
+  RENDER_GPU
+  OBJECT_STORAGE
+  STORAGE_WRITE
+  STORAGE_READ
+  STORAGE_EGRESS
+  SOCIAL_API
+}
+enum UsageUnit {
+  TOKEN
+  REQUEST
+  IMAGE
+  AUDIO_SECOND
+  VIDEO_SECOND
+  CPU_SECOND
+  GPU_SECOND
+  BYTE
+  API_QUOTA_UNIT
+}
+
+model User {
+  id String @id @default(cuid())
+  email String @unique
+  name String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  series Series[]
+  socialAccounts SocialAccount[]
+  usage UsageRecord[]
+}
+
+model Series {
+  id String @id @default(cuid())
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name String
+  description String
+  niche String
+  language String @default("English")
+  targetDuration Int @default(45)
+  aspectRatio String @default("9:16")
+  visualStyle String
+  voiceId String
+  musicMode String
+  status String @default("ACTIVE")
+  automationEnabled Boolean @default(false)
+  generationFrequency String @default("manual")
+  nextGenerationAt DateTime?
+  autoPublish Boolean @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  videos VideoProject[]
+  usage UsageRecord[]
+}
+
+model VideoProject {
+  id String @id @default(cuid())
+  seriesId String
+  series Series @relation(fields: [seriesId], references: [id], onDelete: Cascade)
+  title String @default("Untitled video")
+  topic String?
+  hook String?
+  script String?
+  duration Int?
+  status VideoStatus @default(DRAFT)
+  currentStage String?
+  progress Int @default(0)
+  revision Int @default(1)
+  lastRenderedRevision Int?
+  errorCode String?
+  errorMessage String?
+  finalAssetId String?
+  thumbnailAssetId String?
+  publishAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  scenes Scene[]
+  assets Asset[]
+  dependencies PipelineDependency[]
+  events PipelineEvent[]
+  manifests RenderManifest[]
+  jobs RenderJob[]
+  publishJobs PublishJob[]
+  usage UsageRecord[]
+  deadLetters DeadLetterJob[]
+}
+
+model Scene {
+  id String @id @default(cuid())
+  videoProjectId String
+  videoProject VideoProject @relation(fields: [videoProjectId], references: [id], onDelete: Cascade)
+  sceneIndex Int
+  narration String
+  visualPrompt String
+  durationMs Int
+  revision Int
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  assets Asset[]
+  @@unique([videoProjectId, revision, sceneIndex])
+}
+
+model Asset {
+  id String @id @default(cuid())
+  videoProjectId String
+  videoProject VideoProject @relation(fields: [videoProjectId], references: [id], onDelete: Cascade)
+  sceneId String?
+  scene Scene? @relation(fields: [sceneId], references: [id], onDelete: SetNull)
+  parentAssetId String?
+  type String
+  lifecycle AssetLifecycle
+  provider String
+  objectKey String
+  mimeType String
+  hash String
+  sizeBytes BigInt
+  version Int @default(1)
+  revision Int
+  active Boolean @default(true)
+  metadata Json?
+  createdAt DateTime @default(now())
+  @@index([videoProjectId, revision, active])
+}
+
+model PipelineDependency {
+  id String @id @default(cuid())
+  videoProjectId String
+  videoProject VideoProject @relation(fields: [videoProjectId], references: [id], onDelete: Cascade)
+  revision Int
+  key String
+  state DependencyState @default(PENDING)
+  assetId String?
+  updatedAt DateTime @updatedAt
+  @@unique([videoProjectId, revision, key])
+}
+
+model PipelineEvent {
+  id String @id @default(cuid())
+  videoProjectId String
+  videoProject VideoProject @relation(fields: [videoProjectId], references: [id], onDelete: Cascade)
+  stage String
+  eventType String
+  progress Int
+  message String?
+  metadata Json?
+  createdAt DateTime @default(now())
+  @@index([videoProjectId, createdAt])
+}
+
+model RenderManifest {
+  id String @id @default(cuid())
+  videoProjectId String
+  videoProject VideoProject @relation(fields: [videoProjectId], references: [id], onDelete: Cascade)
+  revision Int
+  manifest Json
+  manifestHash String
+  rendererVersion String
+  createdAt DateTime @default(now())
+  jobs RenderJob[]
+  @@unique([videoProjectId, revision])
+}
+
+model RenderJob {
+  id String @id
+  videoProjectId String
+  videoProject VideoProject @relation(fields: [videoProjectId], references: [id], onDelete: Cascade)
+  renderManifestId String
+  renderManifest RenderManifest @relation(fields: [renderManifestId], references: [id])
+  status JobStatus @default(PENDING)
+  progress Int @default(0)
+  attempts Int @default(0)
+  startedAt DateTime?
+  finishedAt DateTime?
+  errorCode String?
+  errorMessage String?
+}
+
+model SocialAccount {
+  id String @id @default(cuid())
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  platform String
+  externalAccountId String
+  accessTokenEncrypted String
+  refreshTokenEncrypted String?
+  accessTokenExpiresAt DateTime?
+  scope String[]
+  providerMetadata Json?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  publishJobs PublishJob[]
+  publishedPosts PublishedPost[]
+  deadLetters DeadLetterJob[]
+}
+
+model PublishJob {
+  id String @id @default(cuid())
+  videoProjectId String
+  videoProject VideoProject @relation(fields: [videoProjectId], references: [id], onDelete: Cascade)
+  socialAccountId String
+  socialAccount SocialAccount @relation(fields: [socialAccountId], references: [id], onDelete: Cascade)
+  platform String
+  scheduledAt DateTime?
+  publishedAt DateTime?
+  status JobStatus @default(PENDING)
+  externalPostId String?
+  errorCode String?
+  errorMessage String?
+  @@index([scheduledAt, status])
+}
+
+model PublishedPost {
+  id String @id @default(cuid())
+  socialAccountId String
+  socialAccount SocialAccount @relation(fields: [socialAccountId], references: [id], onDelete: Cascade)
+  videoProjectId String
+  platform String
+  externalPostId String
+  publishedAt DateTime
+  lastAnalyticsAt DateTime?
+  nextAnalyticsAt DateTime?
+  analytics VideoAnalytics[]
+  @@unique([platform, externalPostId])
+  @@index([nextAnalyticsAt])
+}
+
+model VideoAnalytics {
+  id String @id @default(cuid())
+  publishedPostId String
+  publishedPost PublishedPost @relation(fields: [publishedPostId], references: [id], onDelete: Cascade)
+  views BigInt @default(0)
+  likes BigInt @default(0)
+  comments BigInt @default(0)
+  shares BigInt @default(0)
+  watchTimeSeconds Float?
+  avgViewDuration Float?
+  completionRate Float?
+  capturedAt DateTime @default(now())
+}
+
+model UsageRecord {
+  id String @id @default(cuid())
+  userId String?
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+  seriesId String?
+  series Series? @relation(fields: [seriesId], references: [id], onDelete: SetNull)
+  videoProjectId String?
+  videoProject VideoProject? @relation(fields: [videoProjectId], references: [id], onDelete: SetNull)
+  category UsageCategory
+  provider String?
+  model String?
+  operation String
+  quantity Float
+  unit UsageUnit
+  estimatedCostUsd Decimal? @db.Decimal(12, 6)
+  metadata Json?
+  createdAt DateTime @default(now())
+  @@index([userId, createdAt])
+}
+
+model DeadLetterJob {
+  id String @id @default(cuid())
+  domain String
+  queueName String
+  originalJobId String
+  jobName String
+  videoProjectId String?
+  videoProject VideoProject? @relation(fields: [videoProjectId], references: [id], onDelete: SetNull)
+  sceneId String?
+  socialAccountId String?
+  socialAccount SocialAccount? @relation(fields: [socialAccountId], references: [id], onDelete: SetNull)
+  providerId String?
+  errorClass String
+  errorCode String
+  errorMessage String
+  attemptCount Int
+  payloadSnapshot Json
+  status DeadLetterStatus @default(OPEN)
+  failedAt DateTime @default(now())
+  retriedAt DateTime?
+  resolvedAt DateTime?
+  @@index([status, failedAt])
+}

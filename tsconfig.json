@@ -1,0 +1,33 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["dom", "dom.iterable", "ES2022"],
+    "allowJs": false,
+    "skipLibCheck": true,
+    "strict": true,
+    "noEmit": true,
+    "esModuleInterop": true,
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "jsx": "preserve",
+    "incremental": true,
+    "plugins": [{ "name": "next" }],
+    "baseUrl": ".",
+    "paths": {
+      "@faceless/ai": ["packages/ai/src/index.ts"],
+      "@faceless/config": ["packages/config/src/index.ts"],
+      "@faceless/db": ["packages/db/src/index.ts"],
+      "@faceless/pipeline": ["packages/pipeline/src/index.ts"],
+      "@faceless/queue": ["packages/queue/src/index.ts"],
+      "@faceless/renderer": ["packages/renderer/src/index.ts"],
+      "@faceless/shared": ["packages/shared/src/index.ts"],
+      "@faceless/social": ["packages/social/src/index.ts"],
+      "@faceless/storage": ["packages/storage/src/index.ts"]
+    }
+  },
+  "include": ["next-env.d.ts", "apps/**/*.ts", "apps/**/*.tsx", "packages/**/*.ts", "tests/**/*.ts", ".next/types/**/*.ts"],
+  "exclude": ["node_modules"]
+}
+

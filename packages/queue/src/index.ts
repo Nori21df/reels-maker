@@ -1,0 +1,69 @@
+import { Queue, Worker, type JobsOptions, type Processor } from "bullmq";
+import IORedis from "ioredis";
+import { DomainError } from "@faceless/shared";
+
+export const queueNames = {
+  generation: "generation-queue", render: "render-queue", publish: "publish-queue", analytics: "analytics-queue",
+  generationDlq: "generation-dlq", renderDlq: "render-dlq", publishDlq: "publish-dlq", analyticsDlq: "analytics-dlq",
+} as const;
+export type QueueDomain = "generation" | "render" | "publish" | "analytics";
+export type QueueJob<T = unknown> = { id: string; name: string; data: T; attempts?: number };
+
+export interface QueueBroker {
+  enqueue<T>(domain: QueueDomain, job: QueueJob<T>): Promise<boolean>;
+  jobs(domain: QueueDomain): QueueJob[];
+}
+
+export class MemoryQueueBroker implements QueueBroker {
+  private readonly queues = new Map<QueueDomain, Map<string, QueueJob>>();
+  async enqueue<T>(domain: QueueDomain, job: QueueJob<T>) {
+    const queue = this.queues.get(domain) ?? new Map<string, QueueJob>(); this.queues.set(domain, queue);
+    if (queue.has(job.id)) return false;
+    queue.set(job.id, structuredClone(job)); return true;
+  }
+  jobs(domain: QueueDomain) { return [...(this.queues.get(domain)?.values() ?? [])]; }
+}
+
+export function redisConnection(url = process.env.REDIS_URL ?? "redis://localhost:6379") {
+  return new IORedis(url, { maxRetriesPerRequest: null });
+}
+
+export class BullQueueBroker implements QueueBroker {
+  private readonly connection: IORedis;
+  private readonly queues: Record<QueueDomain, Queue>;
+  constructor(url?: string) {
+    this.connection = redisConnection(url);
+    this.queues = {
+      generation: new Queue(queueNames.generation, { connection: this.connection }),
+      render: new Queue(queueNames.render, { connection: this.connection }),
+      publish: new Queue(queueNames.publish, { connection: this.connection }),
+      analytics: new Queue(queueNames.analytics, { connection: this.connection }),
+    };
+  }
+  async enqueue<T>(domain: QueueDomain, job: QueueJob<T>) {
+    const existing = await this.queues[domain].getJob(job.id); if (existing) return false;
+    const options: JobsOptions = { jobId: job.id, attempts: job.attempts ?? 3, backoff: { type: "exponential", delay: 1000 }, removeOnComplete: 1000 };
+    await this.queues[domain].add(job.name, job.data, options); return true;
+  }
+  jobs(): QueueJob[] { throw new DomainError("UNSUPPORTED_OPERATION", "Bull broker inspection is async"); }
+}
+
+export function createWorker(domain: QueueDomain, processor: Processor, concurrency: number, url?: string) {
+  const connection = redisConnection(url);
+  return new Worker(queueNames[domain], processor, { connection, concurrency });
+}
+
+export async function checkRedis(url = process.env.REDIS_URL ?? "redis://localhost:6379") {
+  const connection = new IORedis(url, { lazyConnect: true, enableOfflineQueue: false, connectTimeout: 2_000, retryStrategy: () => null });
+  connection.on("error", () => undefined);
+  try {
+    await connection.connect();
+    if ((await connection.ping()) !== "PONG") throw new Error("Unexpected Redis response");
+  } finally { connection.disconnect(); }
+}
+
+export async function publishVideoEvent(videoProjectId: string, event: unknown, url?: string) {
+  const connection = redisConnection(url);
+  try { await connection.publish(`video:${videoProjectId}:events`, JSON.stringify(event)); }
+  finally { connection.disconnect(); }
+}

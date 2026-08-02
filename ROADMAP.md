@@ -1,0 +1,53 @@
+# FACELESS Roadmap
+
+## Phase 0 — Foundation (current)
+
+- [x] Define V4 lifecycle, ownership, queue topology, and data model
+- [x] Scaffold Next.js/TypeScript monorepo and dark system dashboard
+- [x] Add PostgreSQL/Prisma, Redis/BullMQ, Docker Compose, config, logging, and health route
+- [x] Add local and S3-compatible storage boundaries
+- [x] Add AI and social registries, circuit breaker, quota, retry, OAuth mock
+- [x] Add revision invalidation, fan-in, immutable manifests, render cache, DLQ contracts
+- [x] Add generation/render/publish/analytics worker entrypoints and SSE route
+- [x] Add architecture acceptance tests
+- [ ] Verify container-backed PostgreSQL/Redis integration on a Docker-capable host
+
+Exit gate: typecheck, lint, tests, production build, plus the final 36-item Phase 0 acceptance suite. No later phase begins before the gate is green.
+
+## Phase 1 — Series management
+
+Series CRUD, pause/resume, persisted configuration, Auth.js authorization, and dashboard counts. No AI generation.
+
+## Phase 2 — Script engine
+
+Topic, hook, script, and scene-plan jobs through the AI router, deterministic mock provider, one configured real LLM adapter, revision-aware regeneration.
+
+## Phase 3 — Visual generation
+
+Portrait scene assets, consistent prompt prefixing, uploads, per-scene replacement, and versioned assets.
+
+## Phase 4 — TTS
+
+Whole-narration synthesis, voice selection, preview, normalized 48 kHz intermediate audio, mock and real provider.
+
+## Phase 5 — Subtitle timing
+
+Provider word timestamps first, alignment fallback, ASS output, short-form presets.
+
+## Phase 6 — Renderer milestone
+
+FFmpeg 1080×1920/H.264/AAC pipeline, motion, transitions, audio ducking, subtitles, ffprobe validation, cached scene intermediates. Stop here until complete downloadable videos pass E2E.
+
+## Phases 7–14
+
+7. Lightweight editor
+8. Series scheduling
+9. YouTube
+10. TikTok
+11. Instagram
+12. Publish scheduling
+13. Analytics collection
+14. Evidence-based optimization
+
+Each phase updates this file and cannot weaken revision safety, source-of-truth rules, independent platform jobs, or usage accounting.
+
