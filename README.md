@@ -18,18 +18,20 @@ Production-oriented foundation for an AI short-video automation platform. Phase 
 
 - Node.js 22 or newer
 - pnpm 11
-- Docker Desktop or another Docker Compose runtime
+- PostgreSQL 17 or newer
+- Redis 7-compatible service; Memurai Developer is supported on Windows
 
 FFmpeg is not used until Phase 6.
 
 ## Local setup
 
-```bash
-cp .env.example .env
-docker compose up -d
+Start PostgreSQL and Memurai/Redis, then run:
+
+```powershell
+Copy-Item .env.example .env
 pnpm install
 pnpm db:generate
-pnpm db:migrate --name phase0
+pnpm db:deploy
 pnpm dev
 ```
 
@@ -40,6 +42,8 @@ pnpm worker
 ```
 
 The health endpoint is `GET /api/health`. It returns `200` only when PostgreSQL and Redis are reachable; otherwise it returns a truthful `503 degraded` response.
+
+Docker is optional. Developers who prefer containers may run `docker compose up -d`; the application uses the same `DATABASE_URL` and `REDIS_URL` either way.
 
 ## Validation
 
@@ -63,4 +67,3 @@ PostgreSQL stores metadata and durable lifecycle state. Media bytes always pass 
 ## Current boundary
 
 The dashboard is a system-readiness surface, not a fake working product. Controls for Series, generation, rendering, and publishing remain disabled until their respective phases deliver durable behavior.
-

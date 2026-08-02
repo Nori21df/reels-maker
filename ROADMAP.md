@@ -10,9 +10,9 @@
 - [x] Add revision invalidation, fan-in, immutable manifests, render cache, DLQ contracts
 - [x] Add generation/render/publish/analytics worker entrypoints and SSE route
 - [x] Add architecture acceptance tests
-- [ ] Verify container-backed PostgreSQL/Redis integration on a Docker-capable host
+- [x] Verify native PostgreSQL 18 and Memurai integration on Windows
 
-Exit gate: typecheck, lint, tests, production build, plus the final 36-item Phase 0 acceptance suite. No later phase begins before the gate is green.
+Exit gate: typecheck, lint, tests, production build, plus the final Phase 0 architecture acceptance suite. The native Windows runtime has passed migration, health, and four-queue smoke tests.
 
 ## Phase 1 — Series management
 
@@ -50,4 +50,3 @@ FFmpeg 1080×1920/H.264/AAC pipeline, motion, transitions, audio ducking, subtit
 14. Evidence-based optimization
 
 Each phase updates this file and cannot weaken revision safety, source-of-truth rules, independent platform jobs, or usage accounting.
-
