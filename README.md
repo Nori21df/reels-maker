@@ -16,6 +16,7 @@ Production-oriented foundation for an AI short-video automation platform. Phase 
 - Auth.js sessions with safe local-development credentials and optional Google OAuth
 - user-scoped Series create, read, update, delete, pause, and resume flows
 - PostgreSQL-backed dashboard totals and responsive Series workspace
+- complete dark/light themes with system preference detection and device-local persistence
 
 ## Requirements
 

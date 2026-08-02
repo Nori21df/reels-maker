@@ -22,6 +22,7 @@ Exit gate: typecheck, lint, tests, production build, plus the final Phase 0 arch
 - [x] Persist every Series setting in PostgreSQL
 - [x] Dashboard counts from durable product state
 - [x] Responsive empty, list, detail, and form states
+- [x] Dark and light themes with a persistent user preference
 - [x] Validation, ownership, reload, and lifecycle acceptance tests
 
 No AI generation is included.
