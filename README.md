@@ -23,7 +23,7 @@ Production-oriented AI short-video automation platform. Phase 4 turns authentica
 - consistent 9:16 visual prompting, deterministic local WebP generation, and per-scene image jobs
 - versioned visual assets in local or S3-compatible storage, authenticated previews, and storage usage records
 - targeted image regeneration, current-revision removal, and validated JPEG/PNG/WebP replacement uploads normalized to 1080×1920
-- whole-script TTS through the AI Router with local Qwen3-TTS, free Windows SAPI fallback, a deterministic mock, and optional OpenAI adapter
+- whole-script TTS through the AI Router with local Qwen3-TTS, a deterministic mock, and an optional OpenAI adapter
 - immutable/versioned `VoiceTrack` assets normalized by FFmpeg to browser-playable mono 48 kHz WAV
 - authenticated audio preview, byte-range delivery, retry-safe jobs, and TTS usage in audio seconds
 
@@ -89,7 +89,7 @@ pnpm tts:qwen:setup
 pnpm tts:qwen
 ```
 
-Leave the Qwen service running, then restart any already-running worker in another terminal. Qwen is primary and Windows SAPI is the automatic fallback if the local service is unavailable:
+Leave the Qwen service running, then restart any already-running worker in another terminal. Qwen failures are surfaced to the job retry/DLQ flow instead of silently changing voices:
 
 The Qwen3-TTS code and released model are Apache-2.0 licensed; local inference has no per-request API charge. See the [official Qwen3-TTS repository](https://github.com/QwenLM/Qwen3-TTS).
 
@@ -112,7 +112,7 @@ PostgreSQL stores metadata and durable lifecycle state. Media bytes always pass 
 
 ## Development without paid services
 
-The checked-in example selects `AI_LLM_PROVIDER=openrouter` with `OPENROUTER_MODEL=openrouter/free`; the schema-level fallback remains `mock` when no provider is configured. Images remain deterministic and free. On Windows, `AI_TTS_PROVIDER=qwen-local` provides neural offline narration without an API key after the model is downloaded; `windows-sapi` and `mock` remain available. Qwen3-TTS supports English, Chinese, French, German, Italian, Japanese, Korean, Portuguese, Russian, and Spanish; this local integration intentionally does not target Vietnamese. Run `pnpm test:phase4:smoke` to verify the complete visual/voice revision lifecycle against PostgreSQL and isolated local object storage; test records and files are automatically cleaned up.
+The checked-in example selects `AI_LLM_PROVIDER=openrouter` with `OPENROUTER_MODEL=openrouter/free`; the schema-level fallback remains `mock` when no provider is configured. Images remain deterministic and free. On Windows, `AI_TTS_PROVIDER=qwen-local` provides neural offline narration without an API key after the model is downloaded; `mock` remains available for tests. Qwen3-TTS supports English, Chinese, French, German, Italian, Japanese, Korean, Portuguese, Russian, and Spanish; this local integration intentionally does not target Vietnamese. Run `pnpm test:phase4:smoke` to verify the complete visual/voice revision lifecycle against PostgreSQL and isolated local object storage; test records and files are automatically cleaned up.
 
 ## Current boundary
 

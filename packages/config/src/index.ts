@@ -15,7 +15,7 @@ const envSchema = z.object({
   MOCK_AI: z.string().default("true").transform((value) => value === "true"),
   AI_LLM_PROVIDER: z.enum(["mock", "openai", "openrouter"]).default("mock"),
   AI_IMAGE_PROVIDER: z.enum(["mock"]).default("mock"),
-  AI_TTS_PROVIDER: z.enum(["mock", "qwen-local", "windows-sapi", "openai"]).default(process.platform === "win32" ? "qwen-local" : "mock"),
+  AI_TTS_PROVIDER: z.enum(["mock", "qwen-local", "openai"]).default(process.platform === "win32" ? "qwen-local" : "mock"),
   OPENAI_API_KEY: z.string().optional(),
   OPENAI_MODEL: z.string().min(1).default("gpt-5.6-sol"),
   OPENROUTER_API_KEY: z.string().optional(),

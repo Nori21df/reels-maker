@@ -58,7 +58,7 @@ Exit gate: every current-revision scene has one active visual asset and the proj
 
 - [x] Unified `TTSProvider` capability routed through the generation worker
 - [x] Whole-narration synthesis instead of sentence-by-sentence requests
-- [x] Deterministic mock, free native Windows SAPI, and optional OpenAI speech provider
+- [x] Deterministic mock, free local Qwen3-TTS, and optional OpenAI speech provider
 - [x] Series-level provider-neutral voice selection
 - [x] FFmpeg normalization and ffprobe validation to mono 48 kHz WAV
 - [x] Immutable object storage asset plus revision/version-aware `VoiceTrack`

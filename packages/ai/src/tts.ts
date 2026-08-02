@@ -1,7 +1,3 @@
-import { spawn } from "node:child_process";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { z } from "zod";
 import { DomainError } from "@faceless/shared";
 import type { AIProvider, AIRequest, AIResult } from "./index";
@@ -9,10 +5,10 @@ import type { AIProvider, AIRequest, AIResult } from "./index";
 export const voiceIds = ["narrator-male-warm", "narrator-female-clear", "narrator-male-deep"] as const;
 export type VoiceId = typeof voiceIds[number];
 
-export const voiceCatalog: Record<VoiceId, { label: string; openAIVoice: string; qwenSpeaker: string; gender: "Male" | "Female"; instructions: string }> = {
-  "narrator-male-warm": { label: "Male · Warm narrator", openAIVoice: "cedar", qwenSpeaker: "Ryan", gender: "Male", instructions: "Speak as a warm, confident documentary narrator with natural pacing and clear articulation." },
-  "narrator-female-clear": { label: "Female · Clear documentary", openAIVoice: "marin", qwenSpeaker: "Serena", gender: "Female", instructions: "Speak as a clear, composed documentary narrator with precise articulation and a natural pace." },
-  "narrator-male-deep": { label: "Male · Deep cinematic", openAIVoice: "onyx", qwenSpeaker: "Aiden", gender: "Male", instructions: "Speak in a deep cinematic narration style with measured pacing, restrained drama, and clear articulation." },
+export const voiceCatalog: Record<VoiceId, { label: string; openAIVoice: string; qwenSpeaker: string; instructions: string }> = {
+  "narrator-male-warm": { label: "Male · Warm narrator", openAIVoice: "cedar", qwenSpeaker: "Ryan", instructions: "Speak as a warm, confident documentary narrator with natural pacing and clear articulation." },
+  "narrator-female-clear": { label: "Female · Clear documentary", openAIVoice: "marin", qwenSpeaker: "Serena", instructions: "Speak as a clear, composed documentary narrator with precise articulation and a natural pace." },
+  "narrator-male-deep": { label: "Male · Deep cinematic", openAIVoice: "onyx", qwenSpeaker: "Aiden", instructions: "Speak in a deep cinematic narration style with measured pacing, restrained drama, and clear articulation." },
 };
 
 export const ttsInputSchema = z.object({
@@ -132,47 +128,6 @@ export class QwenLocalTTSProvider implements TTSProvider {
     if (body.subarray(0, 4).toString() !== "RIFF") throw new DomainError("QWEN_TTS_INVALID_AUDIO", "Local Qwen3-TTS returned invalid WAV audio", "retryable");
     const durationMs = Number(response.headers.get("X-Audio-Duration-Ms")) || estimateSpeechDurationMs(parsed.narration);
     return { output: { body, mimeType: "audio/wav", durationMs }, model: response.headers.get("X-Qwen-Model") ?? this.model, usage: { quantity: durationMs / 1_000, unit: "AUDIO_SECOND", estimatedCostUsd: 0 } };
-  }
-
-  async execute<T>(request: AIRequest): Promise<AIResult<T>> {
-    if (request.task !== "tts") throw new DomainError("UNSUPPORTED_AI_TASK", request.task);
-    return this.synthesize(ttsInputSchema.parse(request.input)) as Promise<AIResult<T>>;
-  }
-}
-
-function runPowerShell(script: string, payload: string) {
-  return new Promise<void>((resolve, reject) => {
-    const encoded = Buffer.from(script, "utf16le").toString("base64");
-    const executable = path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-    const child = spawn(executable, ["-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded], { stdio: ["pipe", "ignore", "pipe"], windowsHide: true });
-    let errorText = "";
-    child.stderr.setEncoding("utf8"); child.stderr.on("data", (chunk) => { errorText += chunk; });
-    child.on("error", reject);
-    child.on("close", (code) => code === 0 ? resolve() : reject(new Error(errorText.trim() || `PowerShell exited with ${code}`)));
-    child.stdin.end(payload, "utf8");
-  });
-}
-
-export class WindowsSapiTTSProvider implements TTSProvider {
-  readonly id = "windows-sapi";
-  readonly capability = "tts" as const;
-
-  async synthesize(input: TTSInput): Promise<AIResult<TTSOutput>> {
-    if (process.platform !== "win32") throw new DomainError("WINDOWS_SAPI_UNAVAILABLE", "Windows SAPI is available only on Windows");
-    const parsed = ttsInputSchema.parse(input);
-    const root = await mkdtemp(path.join(tmpdir(), "faceless-sapi-"));
-    const outputPath = path.join(root, "speech.wav");
-    const script = `$ErrorActionPreference='Stop'\n$payload=[Console]::In.ReadToEnd() | ConvertFrom-Json\nAdd-Type -AssemblyName System.Speech\n$synth=New-Object System.Speech.Synthesis.SpeechSynthesizer\n$gender=[System.Speech.Synthesis.VoiceGender]::$($payload.gender)\n$synth.SelectVoiceByHints($gender,[System.Speech.Synthesis.VoiceAge]::Adult)\n$synth.Rate=-1\n$synth.SetOutputToWaveFile($payload.outputPath)\n$synth.Speak($payload.narration)\n$synth.Dispose()`;
-    try {
-      await runPowerShell(script, JSON.stringify({ narration: parsed.narration, gender: voiceCatalog[parsed.voiceId].gender, outputPath }));
-      const body = await readFile(outputPath);
-      const durationMs = estimateSpeechDurationMs(parsed.narration);
-      return { output: { body, mimeType: "audio/wav", durationMs }, model: "windows-system-speech", usage: { quantity: durationMs / 1_000, unit: "AUDIO_SECOND", estimatedCostUsd: 0 } };
-    } catch (error) {
-      throw new DomainError("WINDOWS_SAPI_FAILED", error instanceof Error ? error.message : String(error), "permanent");
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
   }
 
   async execute<T>(request: AIRequest): Promise<AIResult<T>> {

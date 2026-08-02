@@ -11,7 +11,6 @@ import {
   OpenRouterGenerationProvider,
   OpenAITTSProvider,
   QwenLocalTTSProvider,
-  WindowsSapiTTSProvider,
   buildScenePrompt,
   buildScriptPrompt,
   buildTopicPrompt,
@@ -68,9 +67,6 @@ export function createGenerationRouter() {
     registry.register({ provider: new OpenAITTSProvider(config.OPENAI_API_KEY, config.OPENAI_TTS_MODEL), enabled: true, priority: 1, models: [config.OPENAI_TTS_MODEL] });
   } else if (config.AI_TTS_PROVIDER === "qwen-local") {
     registry.register({ provider: new QwenLocalTTSProvider(config.QWEN_TTS_URL, config.QWEN_TTS_MODEL), enabled: true, priority: 1, models: [config.QWEN_TTS_MODEL] });
-    if (process.platform === "win32") registry.register({ provider: new WindowsSapiTTSProvider(), enabled: true, priority: 2, models: ["windows-system-speech"] });
-  } else if (config.AI_TTS_PROVIDER === "windows-sapi") {
-    registry.register({ provider: new WindowsSapiTTSProvider(), enabled: true, priority: 1, models: ["windows-system-speech"] });
   } else {
     registry.register({ provider: new DeterministicTTSProvider(), enabled: true, priority: 1, models: ["mock-narrator-v1"] });
   }
