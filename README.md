@@ -107,7 +107,7 @@ OPENROUTER_API_KEY=
 OPENROUTER_MODEL=openrouter/free
 CLOUDFLARE_ACCOUNT_ID=
 CLOUDFLARE_API_KEY=
-CLOUDFLARE_IMAGE_MODEL=@cf/black-forest-labs/flux-2-klein-9b
+CLOUDFLARE_IMAGE_MODEL=@cf/black-forest-labs/flux-2-klein-4b
 OMNIVOICE_TTS_URL=http://127.0.0.1:8100
 OMNIVOICE_TTS_MODEL=k2-fsa/OmniVoice
 SUBTITLE_ALIGNMENT_PROVIDER=faster-whisper-local
@@ -116,7 +116,7 @@ SUBTITLE_ALIGNMENT_MODEL=small.en
 MOCK_AI=true
 ```
 
-The local profile uses OpenRouter's `openrouter/free` route for structured topic, script, and scene generation. Visuals always use Cloudflare Workers AI with FLUX.2 Klein 9B at the renderer's native portrait dimensions, then normalize the result to WebP. Mock image generation is not registered, and prior mock assets are never reused in a new revision. OpenRouter generation can still fall back to its deterministic provider. To use OpenAI instead, set `AI_LLM_PROVIDER=openai` and/or `AI_TTS_PROVIDER=openai`, `OPENAI_API_KEY`, and optionally `OPENAI_MODEL` / `OPENAI_TTS_MODEL`. Never expose provider keys to browser code.
+The local profile uses OpenRouter's `openrouter/free` route for structured topic, script, and scene generation. Visuals always use Cloudflare Workers AI with FLUX.2 Klein 4B at the renderer's native portrait dimensions, then normalize the result to WebP. Mock image generation is not registered, and prior mock assets are never reused in a new revision. OpenRouter generation can still fall back to its deterministic provider. To use OpenAI instead, set `AI_LLM_PROVIDER=openai` and/or `AI_TTS_PROVIDER=openai`, `OPENAI_API_KEY`, and optionally `OPENAI_MODEL` / `OPENAI_TTS_MODEL`. Never expose provider keys to browser code.
 
 ## Architecture notes
 

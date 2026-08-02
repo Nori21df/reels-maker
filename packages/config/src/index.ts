@@ -22,7 +22,7 @@ const envSchema = z.object({
   OPENROUTER_MODEL: z.string().min(1).default("openrouter/free"),
   CLOUDFLARE_ACCOUNT_ID: z.string().optional(),
   CLOUDFLARE_API_KEY: z.string().optional(),
-  CLOUDFLARE_IMAGE_MODEL: z.literal("@cf/black-forest-labs/flux-2-klein-9b").default("@cf/black-forest-labs/flux-2-klein-9b"),
+  CLOUDFLARE_IMAGE_MODEL: z.literal("@cf/black-forest-labs/flux-2-klein-4b").default("@cf/black-forest-labs/flux-2-klein-4b"),
   OPENAI_TTS_MODEL: z.string().min(1).default("gpt-4o-mini-tts"),
   OMNIVOICE_TTS_URL: z.string().url().default("http://127.0.0.1:8100"),
   OMNIVOICE_TTS_MODEL: z.string().min(1).default("k2-fsa/OmniVoice"),

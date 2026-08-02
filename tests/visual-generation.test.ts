@@ -13,17 +13,17 @@ describe("Phase 3 visual generation", () => {
     expect(prompt).toContain("same palette");
   });
 
-  it("generates a native portrait with Cloudflare FLUX.2 Klein 9B multipart input", async () => {
+  it("generates a native portrait with Cloudflare FLUX.2 Klein 4B multipart input", async () => {
     const jpeg = await sharp({ create: { width: 256, height: 384, channels: 3, background: "#345678" } }).jpeg().toBuffer();
     const fetchMock = vi.fn<(input: string | URL | Request, init?: RequestInit) => Promise<Response>>(async () => new Response(JSON.stringify({ success: true, result: { image: jpeg.toString("base64") } }), { status: 200, headers: { "Content-Type": "application/json" } }));
-    const provider = new CloudflareFlux2ImageProvider("account-id", "secret-token", "@cf/black-forest-labs/flux-2-klein-9b", fetchMock);
+    const provider = new CloudflareFlux2ImageProvider("account-id", "secret-token", "@cf/black-forest-labs/flux-2-klein-4b", fetchMock);
     const result = await provider.execute<ImageGenerationOutput>({ task: "image-generation", input: { prompt: "cinematic portrait scene with a centered subject and no text", width: 256, height: 384, sceneIndex: 2 } });
     const metadata = await sharp(result.output.body).metadata();
     expect(metadata).toMatchObject({ format: "webp", width: 256, height: 384 });
-    expect(result.model).toBe("@cf/black-forest-labs/flux-2-klein-9b");
+    expect(result.model).toBe("@cf/black-forest-labs/flux-2-klein-4b");
     expect(fetchMock).toHaveBeenCalledOnce();
     const [url, init] = fetchMock.mock.calls[0]!;
-    expect(url).toContain("/ai/run/@cf/black-forest-labs/flux-2-klein-9b");
+    expect(url).toContain("/ai/run/@cf/black-forest-labs/flux-2-klein-4b");
     expect(init?.headers).toMatchObject({ Authorization: "Bearer secret-token" });
     expect(init?.headers).not.toHaveProperty("Content-Type");
     expect(init?.body).toBeInstanceOf(FormData);
@@ -34,7 +34,7 @@ describe("Phase 3 visual generation", () => {
 
   it("treats an exhausted daily Cloudflare allocation as a permanent error", async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ errors: [{ message: "you have used up your daily free allocation of 10,000 neurons" }] }), { status: 429 }));
-    const provider = new CloudflareFlux2ImageProvider("account-id", "secret-token", "@cf/black-forest-labs/flux-2-klein-9b", fetchMock);
+    const provider = new CloudflareFlux2ImageProvider("account-id", "secret-token", "@cf/black-forest-labs/flux-2-klein-4b", fetchMock);
     const error = await provider.execute({ task: "image-generation", input: { prompt: "cinematic portrait scene with no text or logo", width: 256, height: 384, sceneIndex: 0 } }).catch((caught) => caught);
     expect(error).toBeInstanceOf(DomainError);
     expect(error).toMatchObject({ code: "CLOUDFLARE_DAILY_QUOTA_EXHAUSTED", kind: "permanent" });

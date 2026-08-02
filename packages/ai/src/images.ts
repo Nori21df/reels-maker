@@ -36,7 +36,7 @@ export class CloudflareFlux2ImageProvider implements AIProvider {
   constructor(
     private readonly accountId: string,
     private readonly apiToken: string,
-    private readonly model = "@cf/black-forest-labs/flux-2-klein-9b",
+    private readonly model = "@cf/black-forest-labs/flux-2-klein-4b",
     private readonly fetchImpl: FetchLike = fetch,
   ) {
     if (!accountId.trim() || !apiToken.trim()) throw new DomainError("CLOUDFLARE_IMAGE_CONFIG_REQUIRED", "Cloudflare account ID and API token are required");
