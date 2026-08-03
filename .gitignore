@@ -1,15 +1,31 @@
+# Dependencies and package-manager state
 node_modules/
+.pnpm-store/
+
+# Local runtimes, caches, and generated code
 __pycache__/
 .qwen-tts/
+.cache/
 packages/db/generated/
 .next/
 dist/
 coverage/
+*.tsbuildinfo
+
+# Secrets and machine-local environment overrides
 .env
-.env.local
+.env.*
+!.env.example
+
+# Local data, logs, and test artifacts
 data/storage/
 data/memurai-*/
 *.log
-*.tsbuildinfo
+*.pid
 playwright-report/
 test-results/
+
+# OS and deployment metadata
+.DS_Store
+Thumbs.db
+.vercel/
