@@ -100,11 +100,11 @@ Exit gate: a complete current revision automatically reaches `READY` with a vali
 
 ## Phases 7–14
 
-7. Lightweight editor
+7. Lightweight editor, add popular background sound
 8. Series scheduling
 9. YouTube
 10. TikTok
-11. Instagram
+11. Facebook Reels
 12. Publish scheduling
 13. Analytics collection
 14. Evidence-based optimization
