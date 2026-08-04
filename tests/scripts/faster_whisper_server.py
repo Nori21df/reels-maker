@@ -13,7 +13,7 @@ from faster_whisper import WhisperModel
 
 MODEL_ID = os.environ.get("FASTER_WHISPER_MODEL", "small.en")
 HOST = os.environ.get("FASTER_WHISPER_HOST", "127.0.0.1")
-PORT = int(os.environ.get("FASTER_WHISPER_PORT", "8101"))
+PORT = int(os.environ.get("FASTER_WHISPER_PORT", "8102"))
 DEVICE = os.environ.get("FASTER_WHISPER_DEVICE", "cpu")
 COMPUTE_TYPE = os.environ.get("FASTER_WHISPER_COMPUTE_TYPE", "int8")
 DOWNLOAD_ROOT = os.environ.get("FASTER_WHISPER_DOWNLOAD_ROOT", r"E:\OmniVoice\models\faster-whisper")

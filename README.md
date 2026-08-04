@@ -95,7 +95,7 @@ pnpm tts:omnivoice
 
 Leave the OmniVoice service running, then restart any already-running worker in another terminal. OmniVoice failures are surfaced to the job retry/DLQ flow instead of silently changing voices.
 
-Subtitle fallback runs in a separate `faster-whisper` process on port `8101`, using `small.en` with CPU INT8. This avoids loading PyTorch Whisper in the OmniVoice process and keeps alignment memory near 1 GB. Install its isolated runtime once with `pnpm subtitles:setup`; models are cached under `E:\OmniVoice\models\faster-whisper`.
+Subtitle fallback runs in a separate `faster-whisper` process on port `8102`, using `small.en` with CPU INT8. This avoids loading PyTorch Whisper in the OmniVoice process and keeps alignment memory near 1 GB. Install its isolated runtime once with `pnpm subtitles:setup`; models are cached under `E:\OmniVoice\models\faster-whisper`.
 
 OmniVoice local inference has no per-request API charge. Its code is Apache-2.0, while the released pretrained model is CC-BY-NC and therefore restricted to non-commercial use. See the [official OmniVoice repository](https://github.com/k2-fsa/OmniVoice).
 
@@ -113,7 +113,7 @@ NVIDIA_NIM_IMAGE_MODEL=black-forest-labs/flux.2-klein-4b
 OMNIVOICE_TTS_URL=http://127.0.0.1:8100
 OMNIVOICE_TTS_MODEL=k2-fsa/OmniVoice
 SUBTITLE_ALIGNMENT_PROVIDER=faster-whisper-local
-SUBTITLE_ALIGNMENT_URL=http://127.0.0.1:8101
+SUBTITLE_ALIGNMENT_URL=http://127.0.0.1:8102
 SUBTITLE_ALIGNMENT_MODEL=small.en
 MOCK_AI=true
 ```

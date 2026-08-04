@@ -29,7 +29,7 @@ const envSchema = z.object({
   OMNIVOICE_TTS_URL: z.string().url().default("http://127.0.0.1:8100"),
   OMNIVOICE_TTS_MODEL: z.string().min(1).default("k2-fsa/OmniVoice"),
   SUBTITLE_ALIGNMENT_PROVIDER: z.enum(["faster-whisper-local"]).default("faster-whisper-local"),
-  SUBTITLE_ALIGNMENT_URL: z.string().url().default("http://127.0.0.1:8101"),
+  SUBTITLE_ALIGNMENT_URL: z.string().url().default("http://127.0.0.1:8102"),
   SUBTITLE_ALIGNMENT_MODEL: z.string().min(1).default("small.en"),
   FFMPEG_PATH: z.string().min(1).default("ffmpeg"),
   FFPROBE_PATH: z.string().min(1).default("ffprobe"),

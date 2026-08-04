@@ -215,7 +215,7 @@ Run: `pnpm typecheck && pnpm lint && pnpm test && pnpm build`.
 All settings are Zod-validated with sensible defaults, e.g.:
 `DATABASE_URL`, `REDIS_URL`, `STORAGE_PROVIDER`, `LOCAL_STORAGE_ROOT`, `S3_*`, `MOCK_AI`, `AI_LLM_PROVIDER` (`mock | openai | openrouter`), `AI_TTS_PROVIDER` (`mock | omnivoice-local | openai`), `CLOUDFLARE_*`, `OPENAI_*`, `OMNIVOICE_*`, `SUBTITLE_ALIGNMENT_*`, `FFMPEG_PATH`/`FFPROBE_PATH`, concurrency settings, `MAX_VIDEO_COST_USD`.
 
-Local neural narration uses the existing OmniVoice environment at `E\:\OmniVoice`; `faster-whisper` runs as a separate CPU process on port `8101` for alignment.
+Local neural narration uses the existing OmniVoice environment at `E\:\OmniVoice`; `faster-whisper` runs as a separate CPU process on port `8102` for alignment.
 
 ## 14. Security & reliability properties
 
