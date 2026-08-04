@@ -7,6 +7,7 @@ import type { SeriesInput } from "@faceless/shared";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Textarea } from "./ui/textarea";
+import { readResponseBody, responseError, transportError } from "../lib/client-request";
 
 const defaults: SeriesInput = { name: "", description: "", niche: "", language: "English", targetDuration: 45, aspectRatio: "9:16", visualStyle: "Dark cinematic illustration", voiceId: "narrator-male-warm", musicMode: "cinematic" };
 
@@ -18,10 +19,13 @@ export function SeriesForm({ seriesId, initial = defaults }: { seriesId?: string
     const payload = { name: data.get("name"), description: data.get("description"), niche: data.get("niche"), language: data.get("language"), targetDuration: Number(data.get("targetDuration")), aspectRatio: "9:16", visualStyle: data.get("visualStyle"), voiceId: data.get("voiceId"), musicMode: data.get("musicMode") };
     try {
       const response = await fetch(seriesId ? `/api/series/${seriesId}` : "/api/series", { method: seriesId ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
-      const result = await response.json();
-      if (!response.ok) { const first = result.fields && Object.values(result.fields).flat()[0]; throw new Error(String(first || "Unable to save this Series")); }
-      router.push(`/series/${result.series.id}`); router.refresh();
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "Unable to save this Series"); setPending(false); }
+      const result = await readResponseBody(response);
+      if (!response.ok) { const first = result.fields && Object.values(result.fields).flat()[0]; setError(String(first || responseError(result, "Unable to save this Series"))); return; }
+      const series = result.series as { id?: string } | undefined;
+      if (!series?.id) { setError("Series response was incomplete. Please try again."); return; }
+      router.push(`/series/${series.id}`); router.refresh();
+    } catch (reason) { setError(transportError(reason, "Unable to save this Series.")); }
+    finally { setPending(false); }
   }
   return <form onSubmit={submit} className="grid gap-6 xl:grid-cols-[1fr_360px]">
     <section className="panel space-y-6 p-6 sm:p-8">

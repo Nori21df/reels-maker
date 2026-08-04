@@ -1,6 +1,7 @@
 import { Queue, Worker, type JobsOptions, type Processor } from "bullmq";
 import IORedis from "ioredis";
-import { DomainError } from "@faceless/shared";
+import type { RedisOptions } from "ioredis";
+import { DomainError, logger } from "@faceless/shared";
 
 export const queueNames = {
   generation: "generation-queue-v2", render: "render-queue", publish: "publish-queue", analytics: "analytics-queue",
@@ -29,7 +30,18 @@ export class MemoryQueueBroker implements QueueBroker {
 }
 
 export function redisConnection(url = process.env.REDIS_URL ?? "redis://localhost:6379") {
-  return new IORedis(url, { maxRetriesPerRequest: null });
+  // BullMQ relies on blocking Redis commands while workers wait for jobs. A
+  // client-level command timeout aborts those legitimate long polls.
+  const connection = new IORedis(url, { maxRetriesPerRequest: null, connectTimeout: 2_000 });
+  connection.on("error", (error) => logger.warn({ redisUrl: url, error: error.message }, "queue.redis.error"));
+  return connection;
+}
+
+export function redisCommandConnection(url = process.env.REDIS_URL ?? "redis://localhost:6379") {
+  const options: RedisOptions = { lazyConnect: true, enableOfflineQueue: false, maxRetriesPerRequest: 1, connectTimeout: 2_000, retryStrategy: () => null };
+  const connection = new IORedis(url, options);
+  connection.on("error", (error) => logger.warn({ redisUrl: url, error: error.message }, "queue.redis.error"));
+  return connection;
 }
 
 export function redisSubscriberConnection(url = process.env.REDIS_URL ?? "redis://localhost:6379") {
@@ -42,7 +54,7 @@ export class BullQueueBroker implements QueueBroker {
   private readonly connection: IORedis;
   private readonly queues: Record<QueueDomain, Queue>;
   constructor(url?: string) {
-    this.connection = redisConnection(url);
+    this.connection = redisCommandConnection(url);
     this.queues = {
       generation: new Queue(queueNames.generation, { connection: this.connection }),
       render: new Queue(queueNames.render, { connection: this.connection }),
@@ -52,13 +64,21 @@ export class BullQueueBroker implements QueueBroker {
   }
   async enqueue<T>(domain: QueueDomain, job: QueueJob<T>) {
     const jobId = toBullJobId(job.id);
-    const existing = await this.queues[domain].getJob(jobId);
-    if (existing) {
-      if (await existing.getState() !== "failed") return false;
-      await existing.remove();
+    try {
+      await this.queues[domain].waitUntilReady();
+      const existing = await this.queues[domain].getJob(jobId);
+      if (existing) {
+        if (await existing.getState() !== "failed") { logger.info({ domain, queue: queueNames[domain], jobId }, "queue.enqueue.duplicate"); return false; }
+        await existing.remove();
+      }
+      const options: JobsOptions = { jobId, attempts: job.attempts ?? 3, backoff: { type: "exponential", delay: 1000 }, removeOnComplete: 1000 };
+      await this.queues[domain].add(job.name, job.data, options);
+      logger.info({ domain, queue: queueNames[domain], jobId, jobName: job.name }, "queue.enqueue.accepted");
+      return true;
+    } catch (error) {
+      logger.error({ domain, queue: queueNames[domain], jobId, jobName: job.name, error: error instanceof Error ? error.message : String(error) }, "queue.enqueue.failed");
+      throw new DomainError("QUEUE_UNAVAILABLE", "The job queue is unavailable. Confirm Redis is running and try again.");
     }
-    const options: JobsOptions = { jobId, attempts: job.attempts ?? 3, backoff: { type: "exponential", delay: 1000 }, removeOnComplete: 1000 };
-    await this.queues[domain].add(job.name, job.data, options); return true;
   }
   jobs(): QueueJob[] { throw new DomainError("UNSUPPORTED_OPERATION", "Bull broker inspection is async"); }
 }
@@ -78,7 +98,7 @@ export async function checkRedis(url = process.env.REDIS_URL ?? "redis://localho
 }
 
 export async function publishVideoEvent(videoProjectId: string, event: unknown, url?: string) {
-  const connection = redisConnection(url);
-  try { await connection.publish(`video:${videoProjectId}:events`, JSON.stringify(event)); }
+  const connection = redisCommandConnection(url);
+  try { await connection.connect(); await connection.publish(`video:${videoProjectId}:events`, JSON.stringify(event)); }
   finally { connection.disconnect(); }
 }

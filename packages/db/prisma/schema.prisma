@@ -98,6 +98,7 @@ model User {
   series         Series[]
   socialAccounts SocialAccount[]
   usage          UsageRecord[]
+  musicTracks    MusicTrack[]
 }
 
 model Series {
@@ -160,6 +161,36 @@ model VideoProject {
   usage                UsageRecord[]
   deadLetters          DeadLetterJob[]
   topicHistory         TopicHistory[]
+  musicTrackId         String?
+  musicTrack           MusicTrack?         @relation(fields: [musicTrackId], references: [id], onDelete: SetNull)
+
+  @@index([musicTrackId])
+}
+
+model MusicTrack {
+  id               String         @id @default(cuid())
+  userId           String
+  user             User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title            String
+  artist           String
+  genre            String
+  mood             String
+  durationMs       Int
+  provider         String
+  model            String?
+  objectKey        String
+  mimeType         String
+  hash             String
+  contentHash      String
+  sizeBytes        BigInt
+  isLibraryDefault Boolean        @default(false)
+  version          Int            @default(1)
+  active           Boolean        @default(true)
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+  videos           VideoProject[]
+
+  @@unique([userId, contentHash])
 }
 
 model TopicHistory {
@@ -187,6 +218,9 @@ model Scene {
   narration      String
   visualPrompt   String
   durationMs     Int
+  motion         String?
+  transition     String?
+  narrationOverride String?
   revision       Int
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt

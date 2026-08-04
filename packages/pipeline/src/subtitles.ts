@@ -3,7 +3,7 @@ import { getConfig } from "@faceless/config";
 import { db } from "@faceless/db";
 import type { QueueBroker } from "@faceless/queue";
 import { publishVideoEvent } from "@faceless/queue";
-import { DomainError, logger, type PipelineEvent } from "@faceless/shared";
+import { DomainError, joinSceneNarration, logger, type PipelineEvent } from "@faceless/shared";
 import type { StorageProvider } from "@faceless/storage";
 
 export type WordTiming = { text: string; startMs: number; endMs: number; confidence?: number };
@@ -229,8 +229,10 @@ export class SubtitleJobProcessor {
       const metadata = voice.metadata as { wordTimestamps?: WordTiming[] } | null;
       const providerWords = metadata?.wordTimestamps;
       const audio = await this.storage.getObject(voice.asset.objectKey);
-      const rawWords = providerWords?.length ? providerWords : await this.aligner.align({ audio, transcript: project.script, language: project.series.language });
-      const words = providerWords?.length ? validateWordTimings(rawWords, voice.durationMs) : reconcileTranscriptTimings(project.script, rawWords, voice.durationMs);
+      const scenes = await db.scene.findMany({ where: { videoProjectId: project.id, revision: data.revision }, orderBy: { sceneIndex: "asc" } });
+      const narration = joinSceneNarration(scenes);
+      const rawWords = providerWords?.length ? providerWords : await this.aligner.align({ audio, transcript: narration, language: project.series.language });
+      const words = providerWords?.length ? validateWordTimings(rawWords, voice.durationMs) : reconcileTranscriptTimings(narration, rawWords, voice.durationMs);
       const cues = buildSubtitleCues(words, 4, 24);
       const ass = Buffer.from(generateAssSubtitles(cues), "utf8");
       const latest = await db.subtitleTrack.aggregate({ where: { videoProjectId: project.id }, _max: { version: true } });

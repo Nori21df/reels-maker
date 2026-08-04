@@ -1,4 +1,4 @@
-import { DomainError, type UsageLedger } from "@faceless/shared";
+import { DomainError, logger, normalizeProviderError, type UsageLedger } from "@faceless/shared";
 
 export type AICapability = "llm" | "image" | "tts";
 export type AITask = "topic-generation" | "script-generation" | "scene-generation" | "image-generation" | "tts";
@@ -110,15 +110,22 @@ export class AIRouter {
           });
           return { ...result, provider: candidate.provider.id };
         } catch (error) {
-          lastError = error;
-          const retryable = error instanceof DomainError && error.kind === "retryable";
-          if (!retryable || attempt === policy.attempts) { this.circuit.failure(candidate.provider.id); break; }
+          const normalized = normalizeProviderError(error);
+          const providerError = error instanceof DomainError
+            ? error
+            : new DomainError(normalized.code ?? "PROVIDER_EXECUTION_FAILED", normalized.message, normalized.retryable ? "retryable" : "permanent", { status: normalized.status, provider: candidate.provider.id });
+          lastError = providerError;
+          const retryable = providerError.kind === "retryable";
+          logger.warn({ provider: candidate.provider.id, task: request.task, sceneId: typeof (request.input as { sceneIndex?: unknown })?.sceneIndex === "number" ? (request.input as { sceneIndex: number }).sceneIndex : undefined, attempt, status: normalized.status, message: normalized.message, retryable }, "image.provider.failed");
+          if (!retryable || attempt === policy.attempts) {
+            if (retryable) this.circuit.failure(candidate.provider.id);
+            break;
+          }
         }
       }
     }
-    const cause = lastError instanceof Error ? lastError.message : String(lastError);
-    const kind = lastError instanceof DomainError ? lastError.kind : "permanent";
-    throw new DomainError("NO_AI_PROVIDER_AVAILABLE", `No healthy provider could execute the task. Last error: ${cause}`, kind, { cause, causeCode: lastError instanceof DomainError ? lastError.code : undefined });
+    const normalized = normalizeProviderError(lastError);
+    throw new DomainError("NO_AI_PROVIDER_AVAILABLE", `No healthy provider could execute the task. Last error: ${normalized.message}`, normalized.retryable ? "retryable" : "permanent", { cause: normalized.message, causeCode: normalized.code, status: normalized.status });
   }
 }
 

@@ -1,11 +1,11 @@
 import sharp from "sharp";
 import { Prisma } from "@faceless/prisma-phase4";
-import { AIRouter, buildSceneImagePrompt, buildVisualStylePrefix, type ImageGenerationOutput } from "@faceless/ai";
+import { AIRouter, IMAGE_PRESETS, buildSceneImagePrompt, buildVisualStylePrefix, type ImageGenerationOutput } from "@faceless/ai";
 import { getConfig } from "@faceless/config";
 import { db, PrismaUsageLedger } from "@faceless/db";
 import type { QueueBroker } from "@faceless/queue";
 import { publishVideoEvent } from "@faceless/queue";
-import { DomainError, logger, type PipelineEvent } from "@faceless/shared";
+import { DomainError, logger, normalizeProviderError, type PipelineEvent } from "@faceless/shared";
 import { LocalStorageProvider, S3CompatibleStorageProvider, type StorageProvider } from "@faceless/storage";
 
 export type VisualJobData = { videoProjectId: string; revision: number; userId: string; sceneIndex: number };
@@ -35,6 +35,18 @@ function isReusableVisualAsset(asset: { provider: string; metadata: Prisma.JsonV
   const metadata = asset.metadata && typeof asset.metadata === "object" && !Array.isArray(asset.metadata) ? asset.metadata as Record<string, Prisma.JsonValue> : undefined;
   return metadata?.model === expectedCloudflareModel;
 }
+function sceneIndexFromLineageKey(value: string | null | undefined) {
+  const match = /^scene:(\d+):image$/u.exec(value ?? "");
+  return match ? Number.parseInt(match[1]!, 10) : undefined;
+}
+function visualAssetsBySceneIndex<T extends { id: string; lineageKey: string | null }>(assets: T[]) {
+  const byIndex = new Map<number, T>();
+  for (const asset of assets) {
+    const index = sceneIndexFromLineageKey(asset.lineageKey);
+    if (index !== undefined && !byIndex.has(index)) byIndex.set(index, asset);
+  }
+  return byIndex;
+}
 
 export class VisualGenerationService {
   constructor(private readonly queues: QueueBroker, private readonly storage: StorageProvider, private readonly onComplete?: VisualsCompleteHandler) {}
@@ -47,11 +59,17 @@ export class VisualGenerationService {
     const prefix = buildVisualStylePrefix(project.series);
     const expectedCloudflareModel = getConfig().CLOUDFLARE_IMAGE_MODEL;
     const existing = (await db.asset.findMany({ where: { videoProjectId, revision: project.revision, type: "scene-image", active: true } })).filter((asset) => isReusableVisualAsset(asset, expectedCloudflareModel));
-    if (["VISUALS_READY", "GENERATING_VOICE", "VOICE_READY", "GENERATING_SUBTITLES", "SUBTITLES_READY"].includes(project.status) && existing.length === scenes.length) {
+    const readyAssetByIndex = visualAssetsBySceneIndex(existing);
+    if (["VISUALS_READY", "GENERATING_VOICE", "VOICE_READY", "GENERATING_SUBTITLES", "SUBTITLES_READY"].includes(project.status) && scenes.every((scene) => readyAssetByIndex.has(scene.sceneIndex))) {
+      await db.$transaction(async (tx) => {
+        for (const scene of scenes) {
+          const asset = readyAssetByIndex.get(scene.sceneIndex)!;
+          await tx.pipelineDependency.upsert({ where: { videoProjectId_revision_key: { videoProjectId, revision: project.revision, key: dependencyKey(scene.sceneIndex) } }, create: { videoProjectId, revision: project.revision, key: dependencyKey(scene.sceneIndex), state: "READY", assetId: asset.id }, update: { state: "READY", assetId: asset.id } });
+        }
+      });
       await this.onComplete?.({ videoProjectId, revision: project.revision, userId });
       return project;
     }
-    const existingIndexes = new Set(existing.map((asset) => asset.lineageKey).filter(Boolean));
     const reusedIndexes = new Set<number>();
 
     if (options.reuseUnchanged && project.revision > 1) {
@@ -66,17 +84,21 @@ export class VisualGenerationService {
         for (const scene of scenes) {
           const priorScene = priorSceneByIndex.get(scene.sceneIndex);
           const priorAsset = priorAssetByLineage.get(lineageKey(scene.sceneIndex));
-          if (!priorScene || !priorAsset || priorScene.visualPrompt !== scene.visualPrompt || existingIndexes.has(lineageKey(scene.sceneIndex))) continue;
-          await tx.asset.create({ data: { videoProjectId, sceneId: scene.id, parentAssetId: priorAsset.id, lineageKey: priorAsset.lineageKey, source: "reused", type: priorAsset.type, lifecycle: priorAsset.lifecycle, provider: priorAsset.provider, objectKey: priorAsset.objectKey, mimeType: priorAsset.mimeType, hash: priorAsset.hash, sizeBytes: priorAsset.sizeBytes, version: priorAsset.version, revision: project.revision, active: true, metadata: priorAsset.metadata as Prisma.InputJsonValue | undefined } });
+          if (!priorScene || !priorAsset || priorScene.visualPrompt !== scene.visualPrompt || readyAssetByIndex.has(scene.sceneIndex)) continue;
+          const cloned = await tx.asset.create({ data: { videoProjectId, sceneId: scene.id, parentAssetId: priorAsset.id, lineageKey: priorAsset.lineageKey, source: "reused", type: priorAsset.type, lifecycle: priorAsset.lifecycle, provider: priorAsset.provider, objectKey: priorAsset.objectKey, mimeType: priorAsset.mimeType, hash: priorAsset.hash, sizeBytes: priorAsset.sizeBytes, version: priorAsset.version, revision: project.revision, active: true, metadata: priorAsset.metadata as Prisma.InputJsonValue | undefined } });
+          readyAssetByIndex.set(scene.sceneIndex, cloned);
           reusedIndexes.add(scene.sceneIndex);
         }
       });
     }
 
-    const readyIndexes = new Set([...existing.flatMap((asset) => { const index = Number(asset.lineageKey?.split(":")[1]); return Number.isInteger(index) ? [index] : []; }), ...reusedIndexes]);
     const transition = await db.$transaction(async (tx) => {
-      for (const scene of scenes) await tx.pipelineDependency.upsert({ where: { videoProjectId_revision_key: { videoProjectId, revision: project.revision, key: dependencyKey(scene.sceneIndex) } }, create: { videoProjectId, revision: project.revision, key: dependencyKey(scene.sceneIndex), state: readyIndexes.has(scene.sceneIndex) ? "READY" : "PENDING" }, update: { state: readyIndexes.has(scene.sceneIndex) ? "READY" : "PENDING" } });
-      const complete = readyIndexes.size === scenes.length;
+      for (const scene of scenes) {
+        const asset = readyAssetByIndex.get(scene.sceneIndex);
+        await tx.pipelineDependency.upsert({ where: { videoProjectId_revision_key: { videoProjectId, revision: project.revision, key: dependencyKey(scene.sceneIndex) } }, create: { videoProjectId, revision: project.revision, key: dependencyKey(scene.sceneIndex), state: asset ? "READY" : "PENDING", assetId: asset?.id }, update: { state: asset ? "READY" : "PENDING", assetId: asset?.id ?? null } });
+      }
+      const readyCount = scenes.filter((scene) => readyAssetByIndex.has(scene.sceneIndex)).length;
+      const complete = readyCount === scenes.length;
       const voice = await tx.pipelineDependency.findUnique({ where: { videoProjectId_revision_key: { videoProjectId, revision: project.revision, key: "voice-track" } } });
       const voiceReady = voice?.state === "READY";
       const subtitles = await tx.pipelineDependency.findUnique({ where: { videoProjectId_revision_key: { videoProjectId, revision: project.revision, key: "subtitles" } } });
@@ -84,12 +106,12 @@ export class VisualGenerationService {
       const readyStatus = subtitlesReady ? "SUBTITLES_READY" : voiceReady ? "VOICE_READY" : "VISUALS_READY";
       const readyProgress = subtitlesReady ? 75 : voiceReady ? 65 : 50;
       const updated = await tx.videoProject.update({ where: { id: videoProjectId }, data: { visualStylePrefix: prefix, status: complete ? readyStatus : "GENERATING_VISUALS", currentStage: complete ? readyStatus : "VISUALS", progress: complete ? readyProgress : 35, errorCode: null, errorMessage: null } });
-      const event = await tx.pipelineEvent.create({ data: { videoProjectId, stage: "VISUALS", eventType: complete ? "visuals.completed" : "visuals.started", progress: updated.progress, message: complete ? `${scenes.length} visuals ready` : `${scenes.length - readyIndexes.size} visual jobs queued`, metadata: { revision: project.revision, sceneCount: scenes.length, reused: reusedIndexes.size } } });
+      const event = await tx.pipelineEvent.create({ data: { videoProjectId, stage: "VISUALS", eventType: complete ? "visuals.completed" : "visuals.started", progress: updated.progress, message: complete ? `${scenes.length} visuals ready` : `${scenes.length - readyCount} visual jobs queued`, metadata: { revision: project.revision, sceneCount: scenes.length, reused: reusedIndexes.size } } });
       return { project: updated, event: mapEvent(event), complete };
     });
     await publish(transition.event);
     if (transition.complete) await this.onComplete?.({ videoProjectId, revision: project.revision, userId });
-    for (const scene of scenes) if (!readyIndexes.has(scene.sceneIndex)) await this.queues.enqueue("generation", { id: `visual:${videoProjectId}:${project.revision}:${scene.sceneIndex}`, name: "generate-visual", data: { videoProjectId, revision: project.revision, userId, sceneIndex: scene.sceneIndex }, attempts: 3 });
+    for (const scene of scenes) if (!readyAssetByIndex.has(scene.sceneIndex)) await this.queues.enqueue("generation", { id: `visual:${videoProjectId}:${project.revision}:${scene.sceneIndex}`, name: "generate-visual", data: { videoProjectId, revision: project.revision, userId, sceneIndex: scene.sceneIndex }, attempts: 3 });
     return transition.project;
   }
 
@@ -143,14 +165,14 @@ export class VisualGenerationService {
       const sceneMap = new Map<number, string>();
       const clonedAssetIds = new Map<number, string>();
       for (const scene of scenes) {
-        const created = await tx.scene.create({ data: { videoProjectId, revision, sceneIndex: scene.sceneIndex, narration: scene.narration, visualPrompt: scene.visualPrompt, durationMs: scene.durationMs } });
+        const created = await tx.scene.create({ data: { videoProjectId, revision, sceneIndex: scene.sceneIndex, narration: scene.narration, narrationOverride: scene.narrationOverride, visualPrompt: scene.visualPrompt, durationMs: scene.durationMs, motion: scene.motion, transition: scene.transition } });
         sceneMap.set(scene.sceneIndex, created.id);
       }
       const topic = await tx.topicHistory.findUnique({ where: { videoProjectId_revision: { videoProjectId, revision: project.revision } } });
       if (topic) await tx.topicHistory.create({ data: { seriesId: project.seriesId, videoProjectId, revision, title: topic.title, angle: topic.angle, summary: topic.summary } });
       for (const asset of assets) {
-        const index = Number(asset.lineageKey?.split(":")[1]);
-        if (!Number.isInteger(index) || index === targetIndex || !isReusableVisualAsset(asset, expectedCloudflareModel)) continue;
+        const index = sceneIndexFromLineageKey(asset.lineageKey);
+        if (index === undefined || index === targetIndex || !isReusableVisualAsset(asset, expectedCloudflareModel)) continue;
         const cloned = await tx.asset.create({ data: { videoProjectId, sceneId: sceneMap.get(index), parentAssetId: asset.id, lineageKey: asset.lineageKey, source: "reused", type: asset.type, lifecycle: asset.lifecycle, provider: asset.provider, objectKey: asset.objectKey, mimeType: asset.mimeType, hash: asset.hash, sizeBytes: asset.sizeBytes, version: asset.version, revision, active: true, metadata: asset.metadata as Prisma.InputJsonValue | undefined } });
         clonedAssetIds.set(index, cloned.id);
       }
@@ -232,6 +254,7 @@ export class VisualJobProcessor {
     const scene = await db.scene.findUniqueOrThrow({ where: { videoProjectId_revision_sceneIndex: { videoProjectId: data.videoProjectId, revision: data.revision, sceneIndex: data.sceneIndex } } });
     const existing = await db.asset.findFirst({ where: { videoProjectId: data.videoProjectId, revision: data.revision, sceneId: scene.id, lineageKey: lineageKey(data.sceneIndex), active: true } });
     if (existing && isReusableVisualAsset(existing, getConfig().CLOUDFLARE_IMAGE_MODEL)) {
+      await db.pipelineDependency.upsert({ where: { videoProjectId_revision_key: { videoProjectId: data.videoProjectId, revision: data.revision, key: dependencyKey(data.sceneIndex) } }, create: { videoProjectId: data.videoProjectId, revision: data.revision, key: dependencyKey(data.sceneIndex), state: "READY", assetId: existing.id }, update: { state: "READY", assetId: existing.id } });
       await this.chainIfComplete(data);
       return existing;
     }
@@ -239,12 +262,15 @@ export class VisualJobProcessor {
     const prefix = project.visualStylePrefix ?? buildVisualStylePrefix(project.series);
     const prompt = buildSceneImagePrompt(prefix, scene.visualPrompt, data.sceneIndex);
     try {
-      const result = await this.router.execute<ImageGenerationOutput>({ task: "image-generation", input: { prompt, width: 1080, height: 1920, sceneIndex: data.sceneIndex }, userId: data.userId, seriesId: project.seriesId, videoProjectId: project.id });
+      const imageSize = getConfig().AI_IMAGE_PROVIDER === "nvidia-nim" ? IMAGE_PRESETS.reel : { width: 1080, height: 1920 };
+      const result = await this.router.execute<ImageGenerationOutput>({ task: "image-generation", input: { prompt, ...imageSize, sceneIndex: data.sceneIndex }, userId: data.userId, seriesId: project.seriesId, videoProjectId: project.id });
       const asset = await this.writer.persist({ videoProjectId: project.id, revision: data.revision, userId: data.userId, sceneIndex: data.sceneIndex, output: result.output, provider: result.provider ?? "unknown-image-provider", source: "generated", model: result.model });
       await this.chainIfComplete(data);
       return asset;
     } catch (error) {
-      if (!(error instanceof DomainError && error.code === "STALE_REVISION")) await db.$transaction([db.pipelineDependency.updateMany({ where: { videoProjectId: data.videoProjectId, revision: data.revision, key: dependencyKey(data.sceneIndex) }, data: { state: "FAILED" } }), db.videoProject.updateMany({ where: { id: data.videoProjectId, revision: data.revision }, data: { status: "FAILED", errorCode: error instanceof DomainError ? error.code : "IMAGE_GENERATION_FAILED", errorMessage: error instanceof Error ? error.message : String(error) } })]);
+      const normalized = normalizeProviderError(error);
+      logger.warn({ provider: normalized.provider ?? "unknown", sceneId: data.sceneIndex, attempt: 0, status: normalized.status, message: normalized.message, retryable: normalized.retryable }, "image.provider.failed");
+      if (!(error instanceof DomainError && error.code === "STALE_REVISION")) await db.$transaction([db.pipelineDependency.updateMany({ where: { videoProjectId: data.videoProjectId, revision: data.revision, key: dependencyKey(data.sceneIndex) }, data: { state: "FAILED" } }), db.videoProject.updateMany({ where: { id: data.videoProjectId, revision: data.revision }, data: { status: "FAILED", errorCode: error instanceof DomainError ? error.code : "IMAGE_GENERATION_FAILED", errorMessage: normalized.message } })]);
       throw error;
     }
   }

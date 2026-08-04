@@ -7,6 +7,7 @@ import {
   DeterministicGenerationProvider,
   DeterministicTTSProvider,
   MemoryQuotaTracker,
+  NvidiaNimFlux2ImageProvider,
   OpenAIResponsesProvider,
   OpenRouterGenerationProvider,
   OpenAITTSProvider,
@@ -26,7 +27,10 @@ import { getConfig } from "@faceless/config";
 import { db, PrismaUsageLedger } from "@faceless/db";
 import type { QueueBroker } from "@faceless/queue";
 import { publishVideoEvent } from "@faceless/queue";
-import { DomainError, logger, type PipelineEvent } from "@faceless/shared";
+import { ALLOWED_MOTIONS, ALLOWED_TRANSITIONS, DomainError, MAX_NARRATION_LENGTH, logger, type PipelineEvent } from "@faceless/shared";
+import { cloneCurrentRevision } from "./revision";
+import { withSerializableRetry } from "./transaction";
+import { createVideoRenderService } from "./render";
 
 export type GenerationJobData = { videoProjectId: string; revision: number; userId: string; sceneIndex?: number };
 
@@ -61,13 +65,13 @@ export function createGenerationRouter() {
   } else {
     registry.register({ provider: new DeterministicGenerationProvider(), enabled: true, priority: 1, models: ["mock-structured-v2"] });
   }
-  if (!config.CLOUDFLARE_ACCOUNT_ID || !config.CLOUDFLARE_API_KEY) throw new DomainError("CLOUDFLARE_IMAGE_CONFIG_REQUIRED", "Cloudflare visuals require CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_KEY");
-  registry.register({
-    provider: new CloudflareFlux2ImageProvider(config.CLOUDFLARE_ACCOUNT_ID, config.CLOUDFLARE_API_KEY, config.CLOUDFLARE_IMAGE_MODEL),
-    enabled: true,
-    priority: 1,
-    models: [config.CLOUDFLARE_IMAGE_MODEL],
-  });
+  if (config.AI_IMAGE_PROVIDER === "nvidia-nim") {
+    if (!config.NVIDIA_NIM_KEY) throw new DomainError("NVIDIA_NIM_KEY_REQUIRED", "AI_IMAGE_PROVIDER=nvidia-nim requires NVIDIA_NIM_KEY");
+    registry.register({ provider: new NvidiaNimFlux2ImageProvider(config.NVIDIA_NIM_KEY, config.NVIDIA_NIM_IMAGE_MODEL), enabled: true, priority: 1, models: [config.NVIDIA_NIM_IMAGE_MODEL] });
+  } else {
+    if (!config.CLOUDFLARE_ACCOUNT_ID || !config.CLOUDFLARE_API_KEY) throw new DomainError("CLOUDFLARE_IMAGE_CONFIG_REQUIRED", "Cloudflare visuals require CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_KEY");
+    registry.register({ provider: new CloudflareFlux2ImageProvider(config.CLOUDFLARE_ACCOUNT_ID, config.CLOUDFLARE_API_KEY, config.CLOUDFLARE_IMAGE_MODEL), enabled: true, priority: 1, models: [config.CLOUDFLARE_IMAGE_MODEL] });
+  }
   if (config.AI_TTS_PROVIDER === "openai") {
     if (!config.OPENAI_API_KEY) throw new DomainError("OPENAI_API_KEY_REQUIRED", "AI_TTS_PROVIDER=openai requires OPENAI_API_KEY");
     registry.register({ provider: new OpenAITTSProvider(config.OPENAI_API_KEY, config.OPENAI_TTS_MODEL), enabled: true, priority: 1, models: [config.OPENAI_TTS_MODEL] });
@@ -83,6 +87,7 @@ export class VideoGenerationService {
   constructor(private readonly queues: QueueBroker) {}
 
   async start(userId: string, seriesId: string) {
+    logger.info({ userId, seriesId }, "generation.request.accepted");
     const series = await db.series.findFirst({ where: { id: seriesId, userId } });
     if (!series) throw new DomainError("SERIES_NOT_FOUND", "Series was not found");
     if (series.status === "PAUSED") throw new DomainError("SERIES_PAUSED", "Resume this series before generating a video");
@@ -92,7 +97,18 @@ export class VideoGenerationService {
       return { project, event: mapEvent(event) };
     });
     await publish(result.event);
-    await this.queues.enqueue("generation", { id: `topic:${result.project.id}:${result.project.revision}`, name: "generate-topic", data: { videoProjectId: result.project.id, revision: result.project.revision, userId }, attempts: 3 });
+    try {
+      await this.queues.enqueue("generation", { id: `topic:${result.project.id}:${result.project.revision}`, name: "generate-topic", data: { videoProjectId: result.project.id, revision: result.project.revision, userId }, attempts: 3 });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "The generation queue is unavailable";
+      const event = await db.$transaction(async (tx) => {
+        await tx.videoProject.update({ where: { id: result.project.id }, data: { status: "FAILED", currentStage: "FAILED", errorCode: "QUEUE_UNAVAILABLE", errorMessage: message } });
+        return mapEvent(await tx.pipelineEvent.create({ data: { videoProjectId: result.project.id, stage: "QUEUE", eventType: "generation.queue-failed", progress: 0, message, metadata: { revision: result.project.revision } } }));
+      });
+      await publish(event);
+      throw error;
+    }
+    logger.info({ videoProjectId: result.project.id, revision: result.project.revision, queue: "generation-queue-v2" }, "generation.request.enqueued");
     return result.project;
   }
 
@@ -134,7 +150,7 @@ export class VideoGenerationService {
       const revision = project.revision + 1;
       const topic = await tx.topicHistory.findUnique({ where: { videoProjectId_revision: { videoProjectId, revision: project.revision } } });
       if (topic) await tx.topicHistory.create({ data: { seriesId: project.seriesId, videoProjectId, revision, title: topic.title, angle: topic.angle, summary: topic.summary } });
-      await tx.scene.createMany({ data: priorScenes.filter((scene) => scene.sceneIndex !== sceneIndex).map((scene) => ({ videoProjectId, revision, sceneIndex: scene.sceneIndex, narration: scene.narration, visualPrompt: scene.visualPrompt, durationMs: scene.durationMs })) });
+      await tx.scene.createMany({ data: priorScenes.filter((scene) => scene.sceneIndex !== sceneIndex).map((scene) => ({ videoProjectId, revision, sceneIndex: scene.sceneIndex, narration: scene.narration, narrationOverride: scene.narrationOverride, visualPrompt: scene.visualPrompt, durationMs: scene.durationMs, motion: scene.motion, transition: scene.transition })) });
       const updated = await tx.videoProject.update({ where: { id: videoProjectId }, data: { revision, status: "GENERATING_SCENES", currentStage: `SCENE_${sceneIndex + 1}`, progress: 25, errorCode: null, errorMessage: null } });
       const event = await tx.pipelineEvent.create({ data: { videoProjectId, stage: "SCENES", eventType: "scene.regeneration-started", progress: 25, metadata: { revision, sceneIndex } } });
       return { project: updated, event: mapEvent(event) };
@@ -142,6 +158,35 @@ export class VideoGenerationService {
     await publish(result.event);
     await this.queues.enqueue("generation", { id: `scene:${videoProjectId}:${result.project.revision}:${sceneIndex}`, name: "regenerate-scene", data: { videoProjectId, revision: result.project.revision, userId, sceneIndex }, attempts: 3 });
     return result.project;
+  }
+
+  async editScene(userId: string, videoProjectId: string, sceneIndex: number, patch: { motion?: string | null; transition?: string | null; narration?: string | null; durationMs?: number }) {
+    if (patch.durationMs !== undefined) throw new DomainError("UNSUPPORTED_TIMELINE_EDIT", "Scene duration editing is unsupported because subtitle timestamps are absolute");
+    if (patch.motion !== undefined && patch.motion !== null && !ALLOWED_MOTIONS.includes(patch.motion as never)) throw new DomainError("INVALID_SCENE_MOTION", "Unsupported scene motion");
+    if (patch.transition !== undefined && patch.transition !== null && !ALLOWED_TRANSITIONS.includes(patch.transition as never)) throw new DomainError("INVALID_SCENE_TRANSITION", "Unsupported scene transition");
+    if (patch.narration !== undefined && patch.narration !== null && patch.narration.length > MAX_NARRATION_LENGTH) throw new DomainError("NARRATION_TOO_LONG", `Narration must be ${MAX_NARRATION_LENGTH} characters or fewer`);
+    if (patch.narration !== undefined && patch.narration !== null && !patch.narration.trim()) patch.narration = null;
+    const narrationChanged = patch.narration !== undefined;
+    const result = await withSerializableRetry(() => db.$transaction(async (tx) => {
+      const project = await tx.videoProject.findFirst({ where: { id: videoProjectId, series: { userId } }, include: { series: true } });
+      if (!project) throw new DomainError("VIDEO_NOT_FOUND", "Video was not found");
+      const target = await tx.scene.findUnique({ where: { videoProjectId_revision_sceneIndex: { videoProjectId, revision: project.revision, sceneIndex } } });
+      if (!target) throw new DomainError("SCENE_NOT_FOUND", "Scene was not found");
+      if (patch.motion === undefined && patch.transition === undefined && patch.narration === undefined) return { changed: false as const };
+      const cloned = await cloneCurrentRevision(tx, project, { cloneVoiceAndSubtitles: !narrationChanged, cloneMusic: true });
+      const scene = await tx.scene.update({ where: { videoProjectId_revision_sceneIndex: { videoProjectId, revision: cloned.revision, sceneIndex } }, data: { ...(patch.motion !== undefined ? { motion: patch.motion } : {}), ...(patch.transition !== undefined ? { transition: patch.transition } : {}), ...(patch.narration !== undefined ? { narrationOverride: patch.narration } : {}) } });
+      if (narrationChanged) await tx.pipelineDependency.upsert({ where: { videoProjectId_revision_key: { videoProjectId, revision: cloned.revision, key: "voice-track" } }, create: { videoProjectId, revision: cloned.revision, key: "voice-track", state: "PENDING" }, update: { state: "PENDING", assetId: null } });
+      const status = narrationChanged ? "GENERATING_VOICE" : cloned.hasSubtitles ? "SUBTITLES_READY" : cloned.hasVoice ? "VOICE_READY" : "VISUALS_READY";
+      const progress = narrationChanged ? 50 : cloned.hasSubtitles ? 75 : cloned.hasVoice ? 65 : 50;
+      const updated = await tx.videoProject.update({ where: { id: videoProjectId }, data: { revision: cloned.revision, status, currentStage: narrationChanged ? "VOICE" : status, progress, finalAssetId: null, errorCode: null, errorMessage: null } });
+      const row = await tx.pipelineEvent.create({ data: { videoProjectId, stage: "SCENES", eventType: narrationChanged ? "scene.narration-updated" : "scene.render-settings-updated", progress, metadata: { revision: cloned.revision, sceneIndex } } });
+      return { changed: true as const, project: updated, scene, narrationChanged, event: mapEvent(row) };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }));
+    if (!result.changed) return result;
+    await publish(result.event);
+    if (result.narrationChanged) await this.queues.enqueue("generation", { id: `voice:${videoProjectId}:${result.project.revision}`, name: "generate-voice", data: { videoProjectId, revision: result.project.revision, userId }, attempts: 3 });
+    else if (result.project.status === "SUBTITLES_READY") await createVideoRenderService(this.queues).start(userId, videoProjectId);
+    return { changed: true, scene: result.scene };
   }
 }
 

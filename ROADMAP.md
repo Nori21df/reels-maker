@@ -1,3 +1,15 @@
+# Phase 7 — Music library and lightweight scene editing
+
+- Per-user deterministic demo music library with safe authenticated preview streaming.
+- Music assignment/clear creates a render-only revision; whole-project narration remains unchanged.
+- Scene motion, transition, and narration overrides are revisioned. Narration edits regenerate the existing whole-project voice/subtitle chain; duration edits remain unsupported.
+
+# Phase 8 — Series scheduling
+
+- Daily and weekly per-series automatic generation, with durable next-run state.
+- Worker scheduler uses atomic due-row claims, then reuses the existing topic-generation queue pipeline.
+- Paused series are excluded from scheduled runs.
+
 # FACELESS Roadmap
 
 ## Phase 0 — Foundation (complete)

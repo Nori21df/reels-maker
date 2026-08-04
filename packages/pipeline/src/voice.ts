@@ -5,7 +5,7 @@ import { db } from "@faceless/db";
 import type { QueueBroker } from "@faceless/queue";
 import { publishVideoEvent } from "@faceless/queue";
 import { normalizeNarrationAudio, type NormalizedAudio } from "@faceless/renderer";
-import { DomainError, logger, type PipelineEvent } from "@faceless/shared";
+import { DomainError, joinSceneNarration, logger, type PipelineEvent } from "@faceless/shared";
 import type { StorageProvider } from "@faceless/storage";
 
 export type VoiceJobData = { videoProjectId: string; revision: number; userId: string };
@@ -58,7 +58,7 @@ export class VoiceGenerationService {
       const revision = project.revision + 1;
       const sceneMap = new Map<number, string>();
       for (const scene of scenes) {
-        const clone = await tx.scene.create({ data: { videoProjectId, revision, sceneIndex: scene.sceneIndex, narration: scene.narration, visualPrompt: scene.visualPrompt, durationMs: scene.durationMs } });
+        const clone = await tx.scene.create({ data: { videoProjectId, revision, sceneIndex: scene.sceneIndex, narration: scene.narration, narrationOverride: scene.narrationOverride, visualPrompt: scene.visualPrompt, durationMs: scene.durationMs, motion: scene.motion, transition: scene.transition } });
         sceneMap.set(scene.sceneIndex, clone.id);
       }
       const topic = await tx.topicHistory.findUnique({ where: { videoProjectId_revision: { videoProjectId, revision: project.revision } } });
@@ -120,7 +120,10 @@ export class VoiceJobProcessor {
     await db.pipelineDependency.updateMany({ where: { videoProjectId: project.id, revision: data.revision, key: voiceDependencyKey }, data: { state: "RUNNING" } });
     let saved;
     try {
-      const result = await this.router.execute<TTSOutput>({ task: "tts", input: { narration: project.script, voiceId: project.series.voiceId, language: project.series.language }, userId: data.userId, seriesId: project.seriesId, videoProjectId: project.id });
+      const scenes = await db.scene.findMany({ where: { videoProjectId: project.id, revision: data.revision }, orderBy: { sceneIndex: "asc" } });
+      const narration = joinSceneNarration(scenes);
+      if (!narration.trim()) throw new DomainError("NARRATION_EMPTY", "Narration cannot be empty");
+      const result = await this.router.execute<TTSOutput>({ task: "tts", input: { narration, voiceId: project.series.voiceId, language: project.series.language }, userId: data.userId, seriesId: project.seriesId, videoProjectId: project.id });
       const config = getConfig();
       const audio = await normalizeNarrationAudio(result.output.body, { ffmpegPath: config.FFMPEG_PATH, ffprobePath: config.FFPROBE_PATH });
       saved = await this.writer.persist({ videoProjectId: project.id, revision: data.revision, userId: data.userId, voiceId: project.series.voiceId, provider: result.provider ?? "unknown-tts-provider", model: result.model, audio, wordTimestamps: result.output.wordTimestamps });

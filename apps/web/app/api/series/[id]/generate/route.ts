@@ -13,7 +13,7 @@ export async function POST(_: Request, context: { params: Promise<{ id: string }
     return NextResponse.json({ video }, { status: 202 });
   } catch (error) {
     const code = error instanceof DomainError ? error.code : "INTERNAL_ERROR";
-    const status = code === "SERIES_NOT_FOUND" ? 404 : code === "SERIES_PAUSED" ? 409 : 500;
+    const status = code === "SERIES_NOT_FOUND" ? 404 : code === "SERIES_PAUSED" ? 409 : code === "QUEUE_UNAVAILABLE" ? 503 : 500;
     return NextResponse.json({ error: code, message: error instanceof Error ? error.message : "Could not start generation" }, { status });
   }
 }

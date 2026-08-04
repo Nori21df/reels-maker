@@ -44,6 +44,8 @@ async function main() {
     await visualProcessor.process({ videoProjectId: project.id, revision: 2, userId: user.id, sceneIndex: 0 });
     const revisionTwo = await db.asset.findMany({ where: { videoProjectId: project.id, revision: 2, type: "scene-image", active: true } });
     if (revisionTwo.length !== scenes.length || revisionTwo.find((asset) => asset.lineageKey === "scene:0:image")?.version !== 2 || revisionTwo.find((asset) => asset.lineageKey === "scene:1:image")?.objectKey !== secondSceneObject) throw new Error("Visual-prompt regeneration did not version one scene and reuse the others");
+    const revisionTwoDeps = await db.pipelineDependency.findMany({ where: { videoProjectId: project.id, revision: 2, key: { startsWith: "scene-visual:" } } });
+    if (revisionTwoDeps.length !== scenes.length || revisionTwoDeps.some((dependency) => dependency.state !== "READY" || !dependency.assetId)) throw new Error("Reused visual dependencies did not preserve ready asset IDs");
 
     await visuals.regenerate(user.id, project.id, 0);
     await visualProcessor.process({ videoProjectId: project.id, revision: 3, userId: user.id, sceneIndex: 0 });

@@ -19,4 +19,4 @@ worker.on("failed", (job, error) => {
   logger.error({ domain: "render", jobId: job?.id, attemptCount, exhausted, error: error.message }, "job.failure");
   if (job) void processor.fail(job.data as RenderJobData, error, attemptCount, exhausted).catch((failure) => logger.error({ error: String(failure), jobId: job.id }, "render.failure_persistence_failed"));
 });
-logger.info({ domain: "render", concurrency: config.RENDER_WORKER_CONCURRENCY }, "worker.startup");
+logger.info({ domain: "render", queue: "render-queue", redisUrl: config.REDIS_URL, concurrency: config.RENDER_WORKER_CONCURRENCY }, "worker.startup");

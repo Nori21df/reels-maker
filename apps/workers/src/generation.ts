@@ -3,7 +3,7 @@ import { UnrecoverableError } from "bullmq";
 import { getConfig } from "@faceless/config";
 import { createConfiguredStorage, createConfiguredSubtitleAlignmentProvider, createGenerationRouter, createVideoRenderService, GenerationJobProcessor, subtitlePresetVersion, SubtitleGenerationService, SubtitleJobProcessor, VisualGenerationService, VisualJobProcessor, VoiceGenerationService, VoiceJobProcessor, type GenerationJobData, type SubtitleJobData, type VisualJobData, type VoiceJobData } from "@faceless/pipeline";
 import { BullQueueBroker, createWorker } from "@faceless/queue";
-import { DomainError, logger } from "@faceless/shared";
+import { DomainError, logger, normalizeProviderError } from "@faceless/shared";
 
 const config = getConfig();
 const queues = new BullQueueBroker(config.REDIS_URL);
@@ -32,9 +32,10 @@ const worker = createWorker("generation", async (job) => {
     void result;
     return undefined;
   } catch (error) {
-    if (error instanceof DomainError && error.kind === "permanent") throw new UnrecoverableError(error.message);
-    throw error;
+    const normalized = normalizeProviderError(error);
+    if (error instanceof DomainError && error.kind === "permanent") throw new UnrecoverableError(normalized.message);
+    throw error instanceof Error ? error : new Error(normalized.message);
   }
 }, config.GENERATION_WORKER_CONCURRENCY, config.REDIS_URL);
-worker.on("failed", (job, error) => logger.error({ domain: "generation", jobId: job?.id, error: error.message }, "job.failure"));
-logger.info({ domain: "generation", concurrency: config.GENERATION_WORKER_CONCURRENCY, subtitlePreset: subtitlePresetVersion }, "worker.startup");
+worker.on("failed", (job, error) => logger.error({ domain: "generation", jobId: job?.id, jobName: job?.name, error: normalizeProviderError(error).message }, "job.failure"));
+logger.info({ domain: "generation", queue: "generation-queue-v2", redisUrl: config.REDIS_URL, concurrency: config.GENERATION_WORKER_CONCURRENCY, subtitlePreset: subtitlePresetVersion }, "worker.startup");

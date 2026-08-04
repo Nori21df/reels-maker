@@ -7,7 +7,7 @@ import { db, PrismaUsageLedger } from "@faceless/db";
 import type { QueueBroker } from "@faceless/queue";
 import { publishVideoEvent, queueNames } from "@faceless/queue";
 import { composeVerticalVideo, createManifest, PHASE6_RENDERER_VERSION, renderSceneIntermediate, sceneRenderHash, validateRenderedVideo, type RenderManifestData } from "@faceless/renderer";
-import { DomainError, logger, type PipelineEvent } from "@faceless/shared";
+import { ALLOWED_MOTIONS, ALLOWED_TRANSITIONS, DomainError, logger, type PipelineEvent } from "@faceless/shared";
 import type { StorageProvider } from "@faceless/storage";
 import { PrismaDeadLetterService, PrismaRenderCoordinator } from "./prisma";
 
@@ -53,15 +53,15 @@ export class VideoRenderService {
     for (const image of images) if (!imageByScene.has(image.sceneId)) imageByScene.set(image.sceneId, image);
     if (scenes.some((scene) => !imageByScene.has(scene.id))) throw new DomainError("RENDER_DEPENDENCIES_NOT_READY", "Every scene needs an active visual");
     const durations = distributeDurations(voice.durationMs, scenes.map((scene) => scene.durationMs));
-    const motions = ["zoom-in", "pan-right", "zoom-out", "pan-left"];
-    const transitions = ["fade", "smoothleft", "dissolve"];
+    const motions = ALLOWED_MOTIONS;
+    const transitions = ALLOWED_TRANSITIONS;
     const manifest: RenderManifestData = {
       videoProjectId,
       revision: project.revision,
       voiceAssetId: voice.assetId,
       subtitleAssetId: subtitles.assetId,
       musicAssetId: music?.id,
-      scenes: scenes.map((scene, index) => ({ sceneId: scene.id, imageAssetId: imageByScene.get(scene.id)!.id, durationMs: durations[index], crop: "center-cover", motion: motions[index % motions.length], transition: transitions[index % transitions.length] })),
+      scenes: scenes.map((scene, index) => ({ sceneId: scene.id, imageAssetId: imageByScene.get(scene.id)!.id, durationMs: durations[index], crop: "center-cover", motion: scene.motion ?? motions[index % motions.length], transition: scene.transition ?? transitions[index % transitions.length] })),
       renderSettings: { width: 1080, height: 1920, fps: 30, crf: 22, preset: "fast" },
     };
     const enqueued = await this.coordinator.enqueueIfReady(manifest);

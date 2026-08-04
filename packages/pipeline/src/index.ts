@@ -141,3 +141,6 @@ export * from "./visual";
 export * from "./voice";
 export * from "./subtitles";
 export * from "./render";
+export * from "./transaction";
+export * from "./music";
+export * from "./scheduling";

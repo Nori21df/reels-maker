@@ -7,7 +7,7 @@ All AI work enters through `AIRouter`. Adapters register capabilities and metada
 | Capability | Default | Optional real adapter | Usage unit |
 |---|---|---|---|
 | LLM | OpenRouter Free Models Router with deterministic fallback | OpenAI Responses API | `TOKEN` |
-| Image | deterministic portrait WebP mock | later phase | `IMAGE` |
+| Image | Cloudflare FLUX.2 Klein 4B | NVIDIA NIM FLUX.2 Klein 4B | `IMAGE` |
 | TTS | Local OmniVoice 0.6B on Windows, deterministic mock elsewhere | OpenAI Audio speech | `AUDIO_SECOND` |
 
 ## TTS configuration
@@ -37,3 +37,13 @@ OPENROUTER_MODEL=openrouter/free
 ```
 
 `openrouter/free` selects an available zero-cost model that supports the structured-output parameters required by the request. Free capacity has lower rate limits and variable availability, so the AI Router keeps the deterministic structured provider as a fallback. API keys remain server-side and must never use a `NEXT_PUBLIC_` prefix.
+
+## Image configuration
+
+```env
+AI_IMAGE_PROVIDER=nvidia-nim # cloudflare | nvidia-nim
+NVIDIA_NIM_KEY=
+NVIDIA_NIM_IMAGE_MODEL=black-forest-labs/flux.2-klein-4b
+```
+
+Set `AI_IMAGE_PROVIDER=nvidia-nim` to generate scene visuals through NVIDIA NIM. Faceless uses the safe `reel` preset (`768×1344`) for vertical scenes. The adapter also preserves aspect ratio while enforcing NIM's 512–1568 pixel, 16-pixel-step dimensions and `1,062,400` maximum-pixel area; final assets are normalized to `1080×1920` WebP by the existing visual pipeline. Keep `NVIDIA_NIM_KEY` server-side; never use a `NEXT_PUBLIC_` prefix.

@@ -22,6 +22,9 @@ export type SeriesSummary = SeriesInput & {
   createdAt: Date;
   updatedAt: Date;
   videoCount: number;
+  automationEnabled?: boolean;
+  generationFrequency?: string;
+  nextGenerationAt?: Date | null;
 };
 
 export type DashboardCounts = { series: number; videos: number; ready: number; failed: number };

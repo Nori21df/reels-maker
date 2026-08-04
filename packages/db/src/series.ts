@@ -22,6 +22,9 @@ function mapSeries(row: SeriesWithCount): SeriesSummary {
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     videoCount: row._count.videos,
+    automationEnabled: row.automationEnabled,
+    generationFrequency: row.generationFrequency,
+    nextGenerationAt: row.nextGenerationAt,
   };
 }
 
