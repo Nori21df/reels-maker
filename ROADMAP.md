@@ -10,6 +10,14 @@
 - Worker scheduler uses atomic due-row claims, then reuses the existing topic-generation queue pipeline.
 - Paused series are excluded from scheduled runs.
 
+# Phase 9 — YouTube publishing
+
+- OAuth 2.0 offline/consent connect flow with encrypted token storage (AES-256-GCM via `TOKEN_ENCRYPTION_KEY`, `plain:` fallback without a key).
+- YouTube resumable-upload publishing with privacy defaults, channel lookup, and analytics reads.
+- Encrypted `SocialAccount` records, durable `PublishJob` history with `createdAt`/`updatedAt`, and `PublishedPost` linkage.
+- Publish worker consumes `publish-queue`, deduplicates per video/account/platform, and marks the project `PUBLISHING` → `PUBLISHED`.
+- Reauth failures (`SOCIAL_REAUTH_REQUIRED`) pause the job for reconnection; exhausted permanent failures dead-letter and return the video to `READY`.
+
 # FACELESS Roadmap
 
 ## Phase 0 — Foundation (complete)
@@ -110,11 +118,22 @@ Exit gate: a current-revision voice track automatically produces validated word-
 
 Exit gate: a complete current revision automatically reaches `READY` with a validated downloadable vertical MP4. The Windows E2E fixture produced 37.267 seconds at 1080×1920/30 fps, H.264/AAC, with seven cached scene intermediates and an 8,045,280-byte final asset.
 
-## Phases 7–14
+## Phase 9 — YouTube (complete)
 
-7. Lightweight editor, add popular background sound
-8. Series scheduling
-9. YouTube
+- [x] `YouTubeSocialProvider` OAuth authorize/exchange/refresh with offline consent scope
+- [x] AES-256-GCM token encryption with deterministic key validation
+- [x] Resumable upload protocol with privacy status, upload state lookup, and quota/reauth error mapping
+- [x] `PrismaSocialAccountService` connect/disconnect/credentials with token refresh persistence
+- [x] `PublishJobProcessor` run/fail lifecycle: RUNNING → READY + `PublishedPost`, or REAUTH_REQUIRED/FAILED/QUEUED + DLQ
+- [x] Publish worker with BullMQ delay support and permanent-failure isolation
+- [x] Web OAuth start/callback, account management, and video publish API routes
+- [x] Publishing panel in the video workspace with channel connect, publish, and job history
+- [x] Unit tests for crypto, YouTube protocol, and processor lifecycle (mock + real provider paths)
+
+Exit gate: a `READY` video with a final asset can publish to a connected YouTube channel (or the mock provider), persist the post, and surface reauth/retry/failure states in the UI.
+
+## Phases 10–14
+
 10. TikTok
 11. Facebook Reels
 12. Publish scheduling

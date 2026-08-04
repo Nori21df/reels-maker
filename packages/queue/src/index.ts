@@ -8,7 +8,7 @@ export const queueNames = {
   generationDlq: "generation-dlq", renderDlq: "render-dlq", publishDlq: "publish-dlq", analyticsDlq: "analytics-dlq",
 } as const;
 export type QueueDomain = "generation" | "render" | "publish" | "analytics";
-export type QueueJob<T = unknown> = { id: string; name: string; data: T; attempts?: number; backoffMs?: number };
+export type QueueJob<T = unknown> = { id: string; name: string; data: T; attempts?: number; backoffMs?: number; delayMs?: number };
 
 export function toBullJobId(id: string) {
   return `faceless_${Buffer.from(id).toString("base64url")}`;
@@ -71,7 +71,7 @@ export class BullQueueBroker implements QueueBroker {
         if (await existing.getState() !== "failed") { logger.info({ domain, queue: queueNames[domain], jobId }, "queue.enqueue.duplicate"); return false; }
         await existing.remove();
       }
-      const options: JobsOptions = { jobId, attempts: job.attempts ?? 3, backoff: { type: "exponential", delay: job.backoffMs ?? 1_000 }, removeOnComplete: 1000 };
+      const options: JobsOptions = { jobId, attempts: job.attempts ?? 3, backoff: { type: "exponential", delay: job.backoffMs ?? 1_000 }, ...(job.delayMs !== undefined ? { delay: job.delayMs } : {}), removeOnComplete: 1000 };
       await this.queues[domain].add(job.name, job.data, options);
       logger.info({ domain, queue: queueNames[domain], jobId, jobName: job.name }, "queue.enqueue.accepted");
       return true;

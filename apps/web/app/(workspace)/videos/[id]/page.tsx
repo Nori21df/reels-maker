@@ -1,11 +1,12 @@
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { AlertTriangle, ArrowLeft, Captions, Check, Clock3, Download, FileText, Film, ImageIcon, Lightbulb, ListVideo, LoaderCircle, Mic2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Captions, Check, Clock3, Download, FileText, Film, ImageIcon, Lightbulb, ListVideo, LoaderCircle, Mic2, Youtube } from "lucide-react";
 import { db } from "@faceless/db";
 import { createConfiguredStorage, ensureDefaultMusicLibrary } from "@faceless/pipeline";
 import { requireUser } from "../../../../lib/auth";
 import { GenerateVisualsButton, MusicControls, RenderVideoButton, SceneEditor, SceneRegenerateButton, SceneVisualControls, SubtitleGenerationButton, VideoLiveRefresh, VideoRegenerateActions, VoiceGenerationButton } from "../../../../components/video-generation-controls";
+import { PublishControls, type ConnectedAccount } from "../../../../components/publish-controls";
 
 const generating = new Set(["GENERATING", "GENERATING_TOPIC", "GENERATING_SCRIPT", "GENERATING_SCENES", "GENERATING_VISUALS", "GENERATING_VOICE", "GENERATING_SUBTITLES", "RENDER_QUEUED", "RENDERING"]);
 
@@ -30,6 +31,10 @@ export default async function VideoDetailPage({ params }: { params: Promise<{ id
     db.renderJob.findFirst({ where: { videoProjectId: video.id, renderManifest: { revision: video.revision } } }),
   ]);
   const musicTracks = await db.musicTrack.findMany({ where: { userId: user.id, active: true }, select: { id: true, title: true, artist: true, genre: true, mood: true, durationMs: true }, orderBy: { title: "asc" } });
+  const [socialAccounts, publishJobs] = await Promise.all([
+    db.socialAccount.findMany({ where: { userId: user.id }, orderBy: { createdAt: "asc" } }),
+    db.publishJob.findMany({ where: { videoProjectId: video.id }, orderBy: { updatedAt: "desc" }, take: 10 }),
+  ]);
   const isActive = generating.has(video.status);
   const assetByScene = new Map(assets.map((asset) => [asset.sceneId, asset]));
   const visualsReady = scenes.length > 0 && scenes.every((scene) => assetByScene.has(scene.id));
@@ -87,10 +92,15 @@ export default async function VideoDetailPage({ params }: { params: Promise<{ id
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between"><div className="flex items-center gap-3"><div className="grid size-9 place-items-center rounded-lg bg-[#1c2018] text-[#d7ff62]"><Film size={16} /></div><div><p className="text-[10px] font-bold uppercase tracking-[.18em] text-[#747a6e]">Final output</p><h2 className="display text-xl font-bold">Rendered video</h2></div></div>{subtitleTrack && !finalAsset && !["RENDER_QUEUED", "RENDERING"].includes(video.status) ? <RenderVideoButton videoId={video.id} /> : null}</div>
           {finalAsset ? <div className="mt-6"><video controls preload="metadata" playsInline src={`/api/assets/${finalAsset.id}`} className="mx-auto max-h-[720px] w-full rounded-xl bg-black object-contain" /><div className="mt-4 flex flex-wrap items-center justify-between gap-3"><div className="text-[10px] uppercase tracking-wider text-[#747a6e]"><span>1080 × 1920</span><span className="mx-2">·</span><span>H.264 / AAC</span><span className="mx-2">·</span><span>{(Number(finalAsset.sizeBytes) / 1_048_576).toFixed(1)} MB</span></div><a href={`/api/assets/${finalAsset.id}?download=1`} className="inline-flex h-9 items-center justify-center gap-2 rounded-lg bg-[#d7ff62] px-4 text-xs font-bold text-[#11130d] transition hover:bg-[#c7ef54]"><Download size={14} />Download MP4</a></div></div> : ["RENDER_QUEUED", "RENDERING"].includes(video.status) ? <div className="mt-6 rounded-xl border border-[#272a22] bg-[#11130f] p-5"><p className="flex items-center gap-2 text-sm font-semibold"><LoaderCircle size={15} className="animate-spin text-[#d7ff62]" />Rendering scenes and composing the final MP4…</p><div className="mt-4 h-1.5 overflow-hidden rounded-full bg-[#1c2018]"><div className="h-full rounded-full bg-[#d7ff62] transition-all" style={{ width: `${renderJob?.progress ?? video.progress}%` }} /></div><p className="mt-3 text-[10px] text-[#676d62]">{renderJob?.progress ?? video.progress}% · scene cache, motion, transitions, narration, subtitles, and ffprobe validation</p></div> : <p className="mt-5 text-sm leading-6 text-[#747a6e]">{subtitleTrack ? "Ready to render a complete vertical video." : "Generate timed subtitles before rendering."}</p>}
         </section>
+
+        {finalAsset && <section className="panel p-6 sm:p-8">
+          <div className="flex items-center gap-3"><div className="grid size-9 place-items-center rounded-lg bg-[#1c2018] text-[#d7ff62]"><Youtube size={16} /></div><div><p className="text-[10px] font-bold uppercase tracking-[.18em] text-[#747a6e]">YouTube</p><h2 className="display text-xl font-bold">Publishing</h2></div></div>
+          <PublishControls videoId={video.id} canPublish={video.status === "READY"} initialAccounts={socialAccounts.map((account) => ({ id: account.id, platform: account.platform, externalAccountId: account.externalAccountId, providerMetadata: account.providerMetadata as ConnectedAccount["providerMetadata"], updatedAt: account.updatedAt.toISOString() }))} initialJobs={publishJobs.map((job) => ({ id: job.id, platform: job.platform, status: job.status, externalPostId: job.externalPostId, publishedAt: job.publishedAt?.toISOString() ?? null, updatedAt: job.updatedAt.toISOString(), errorCode: job.errorCode, errorMessage: job.errorMessage }))} />
+        </section>}
       </main>
 
       <aside className="space-y-6">
-        <section className="panel p-6"><h2 className="display text-lg font-bold">Pipeline</h2><div className="mt-5 space-y-4">{[["Topic", Boolean(topic)], ["Script", Boolean(video.script)], ["Scenes", scenes.length > 0], ["Visuals", visualsReady], ["Voice", Boolean(voiceTrack)], ["Subtitles", Boolean(subtitleTrack)], ["Render", Boolean(finalAsset)]].map(([label, done]) => <div key={String(label)} className="flex items-center gap-3"><div className={`grid size-6 place-items-center rounded-full ${done ? "bg-[#d7ff62] text-[#11130d]" : "bg-[#1c2018] text-[#747a6e]"}`}>{done ? <Check size={13} /> : <span className="size-1.5 rounded-full bg-current" />}</div><span className={`text-xs font-semibold ${done ? "text-[#d8dcd1]" : "text-[#747a6e]"}`}>{label}</span></div>)}</div><div className="mt-6 h-1.5 overflow-hidden rounded-full bg-[#1c2018]"><div className="h-full rounded-full bg-[#d7ff62] transition-all" style={{ width: `${video.progress}%` }} /></div></section>
+        <section className="panel p-6"><h2 className="display text-lg font-bold">Pipeline</h2><div className="mt-5 space-y-4">{[["Topic", Boolean(topic)], ["Script", Boolean(video.script)], ["Scenes", scenes.length > 0], ["Visuals", visualsReady], ["Voice", Boolean(voiceTrack)], ["Subtitles", Boolean(subtitleTrack)], ["Render", Boolean(finalAsset)], ["Published", video.status === "PUBLISHED"]].map(([label, done]) => <div key={String(label)} className="flex items-center gap-3"><div className={`grid size-6 place-items-center rounded-full ${done ? "bg-[#d7ff62] text-[#11130d]" : "bg-[#1c2018] text-[#747a6e]"}`}>{done ? <Check size={13} /> : <span className="size-1.5 rounded-full bg-current" />}</div><span className={`text-xs font-semibold ${done ? "text-[#d8dcd1]" : "text-[#747a6e]"}`}>{label}</span></div>)}</div><div className="mt-6 h-1.5 overflow-hidden rounded-full bg-[#1c2018]"><div className="h-full rounded-full bg-[#d7ff62] transition-all" style={{ width: `${video.progress}%` }} /></div></section>
         <section className="panel p-6"><h2 className="display text-lg font-bold">Activity</h2><div className="mt-5 space-y-4">{video.events.map((event) => <div key={event.id} className="border-l border-[#30342a] pl-3"><p className="text-[10px] font-bold uppercase tracking-wider text-[#aeb69b]">{event.eventType.replaceAll(".", " ")}</p><p className="mt-1 text-[10px] text-[#676d62]">{event.message ?? event.stage} · {event.createdAt.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" })}</p></div>)}</div></section>
       </aside>
     </div>

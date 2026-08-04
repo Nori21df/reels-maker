@@ -1,21 +1,19 @@
 import { DomainError } from "@faceless/shared";
+import type { PublishVideoInput, SocialAccountCredentials, SocialProvider } from "./types";
 
-export type SocialAccountCredentials = { accessToken: string; refreshToken?: string; expiresAt?: Date; reauthRequired?: boolean };
-export type PublishResult = { externalPostId: string; status: "PUBLISHED" | "PROCESSING" };
-export type AnalyticsResult = { views: number; likes: number; comments: number; shares: number };
-
-export interface SocialProvider {
-  id: string;
-  platform: "youtube" | "tiktok" | "instagram";
-  ensureValidCredentials(account: SocialAccountCredentials): Promise<SocialAccountCredentials>;
-  publishVideo(objectKey: string, account: SocialAccountCredentials): Promise<PublishResult>;
-  getAnalytics(externalPostId: string): Promise<AnalyticsResult>;
-}
+export * from "./types";
+export * from "./crypto";
+export * from "./youtube";
 
 export class SocialProviderRegistry {
   private readonly providers = new Map<string, SocialProvider>();
   register(provider: SocialProvider) { if (this.providers.has(provider.id)) throw new DomainError("DUPLICATE_SOCIAL_PROVIDER", provider.id); this.providers.set(provider.id, provider); }
   get(id: string) { const provider = this.providers.get(id); if (!provider) throw new DomainError("SOCIAL_PROVIDER_NOT_FOUND", id); return provider; }
+  forPlatform(platform: string) {
+    const provider = [...this.providers.values()].find((item) => item.platform === platform);
+    if (!provider) throw new DomainError("SOCIAL_PROVIDER_NOT_FOUND", `No social provider is registered for platform ${platform}`);
+    return provider;
+  }
 }
 
 export class MockSocialProvider implements SocialProvider {
@@ -29,7 +27,9 @@ export class MockSocialProvider implements SocialProvider {
     }
     return account;
   }
-  async publishVideo(objectKey: string) { return { externalPostId: `mock-${objectKey.replace(/\W/g, "-")}`, status: "PUBLISHED" as const }; }
+  async publishVideo(video: PublishVideoInput) {
+    const slug = video.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
+    return { externalPostId: `mock-${slug}-${Date.now()}`, status: "PUBLISHED" as const };
+  }
   async getAnalytics() { return { views: 1200, likes: 87, comments: 9, shares: 12 }; }
 }
-

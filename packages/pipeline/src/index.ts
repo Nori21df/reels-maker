@@ -83,8 +83,14 @@ export class DeadLetterService {
 
 export class PublishService {
   constructor(private readonly queues: QueueBroker) {}
-  publishNow(videoProjectId: string, socialAccountId: string, platform: string) { return this.queues.enqueue("publish", { id: `publish:${videoProjectId}:${platform}`, name: `${platform}-publish`, data: { videoProjectId, socialAccountId, platform } }); }
-  enqueueScheduled(videoProjectId: string, socialAccountId: string, platform: string, scheduledAt: Date) { return this.queues.enqueue("publish", { id: `publish:${videoProjectId}:${platform}:${scheduledAt.toISOString()}`, name: `${platform}-publish`, data: { videoProjectId, socialAccountId, platform, scheduledAt } }); }
+  publishNow(videoProjectId: string, socialAccountId: string, platform: string) {
+    const id = `publish:${videoProjectId}:${socialAccountId}:${platform}`;
+    return this.queues.enqueue("publish", { id, name: `${platform}-publish`, data: { publishJobId: id, videoProjectId, socialAccountId, platform } });
+  }
+  enqueueScheduled(videoProjectId: string, socialAccountId: string, platform: string, scheduledAt: Date) {
+    const id = `publish:${videoProjectId}:${socialAccountId}:${platform}:${scheduledAt.getTime()}`;
+    return this.queues.enqueue("publish", { id, name: `${platform}-publish`, data: { publishJobId: id, videoProjectId, socialAccountId, platform, scheduledAt: scheduledAt.toISOString() }, delayMs: Math.max(0, scheduledAt.getTime() - Date.now()) });
+  }
 }
 
 export class AnalyticsScheduler {
@@ -129,7 +135,7 @@ export class AnalyticsWorker {
   async execute(providerId: string, externalPostId: string, account: SocialAccountCredentials) {
     const provider = this.providers.get(providerId);
     await provider.ensureValidCredentials(account);
-    const analytics = await provider.getAnalytics(externalPostId);
+    const analytics = await provider.getAnalytics(externalPostId, account);
     this.snapshots.push({ externalPostId, analytics, capturedAt: new Date() });
     return analytics;
   }
@@ -144,3 +150,4 @@ export * from "./render";
 export * from "./transaction";
 export * from "./music";
 export * from "./scheduling";
+export * from "./publish";

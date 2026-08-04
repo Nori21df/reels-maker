@@ -1,5 +1,9 @@
 export type ErrorPayload = { message?: unknown; error?: unknown; fields?: Record<string, unknown>; video?: unknown; series?: unknown };
 
+export async function readJson<T>(response: Response, fallback: T): Promise<T> {
+  return response.json().catch(() => fallback) as Promise<T>;
+}
+
 export async function readResponseBody(response: Response): Promise<ErrorPayload> {
   return response.json().catch(() => ({})) as Promise<ErrorPayload>;
 }

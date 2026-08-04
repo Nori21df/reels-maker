@@ -101,7 +101,7 @@ export class PrismaAnalyticsWorker {
     const post = await db.publishedPost.findUniqueOrThrow({ where: { id: input.publishedPostId } });
     const provider = this.providers.get(input.providerId);
     await provider.ensureValidCredentials(input.credentials);
-    const result = await provider.getAnalytics(post.externalPostId);
+    const result = await provider.getAnalytics(post.externalPostId, input.credentials);
     const nextAnalyticsAt = this.scheduler.nextPoll(post.publishedAt);
     await db.$transaction([
       db.videoAnalytics.create({ data: { publishedPostId: post.id, views: result.views, likes: result.likes, comments: result.comments, shares: result.shares } }),

@@ -110,7 +110,7 @@ CLOUDFLARE_API_KEY=
 CLOUDFLARE_IMAGE_MODEL=@cf/black-forest-labs/flux-2-klein-4b
 NVIDIA_NIM_KEY=
 NVIDIA_NIM_IMAGE_MODEL=black-forest-labs/flux.2-klein-4b
-OMNIVOICE_TTS_URL=http://127.0.0.1:8100
+OMNIVOICE_TTS_URL=http://127.0.0.1:8101
 OMNIVOICE_TTS_MODEL=k2-fsa/OmniVoice
 SUBTITLE_ALIGNMENT_PROVIDER=faster-whisper-local
 SUBTITLE_ALIGNMENT_URL=http://127.0.0.1:8102
@@ -130,6 +130,10 @@ The checked-in example selects `AI_LLM_PROVIDER=openrouter` with `OPENROUTER_MOD
 
 Run `pnpm test:phase5:smoke` to verify automatic voice-to-subtitle chaining, cue persistence, ASS output, and immutable realignment against PostgreSQL and isolated local storage.
 
+## YouTube publishing
+
+Publishing defaults to the deterministic `mock` provider (`SOCIAL_PROVIDER=mock`), which records `PublishJob` history and `PublishedPost` rows without external calls. To enable real uploads, set `SOCIAL_PROVIDER=youtube` with `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `SOCIAL_OAUTH_REDIRECT_URL` (`http://localhost:3000/api/social/oauth/callback`), plus a 32-byte base64 `TOKEN_ENCRYPTION_KEY` for encrypted token storage. `YOUTUBE_PRIVACY_STATUS` (default `private`) and optional `YOUTUBE_API_KEY` are supported. The video workspace shows a Publishing panel once a video has a `READY` final asset. See [SOCIAL_APIS.md](./SOCIAL_APIS.md).
+
 ## Current boundary
 
-Phase 5 ends at `SUBTITLES_READY` with validated word-level cues and one downloadable ASS layer for the current revision. Final video rendering, publishing, and analytics remain locked to their later roadmap phases.
+Phase 6 renders a validated vertical MP4; Phase 9 publishes it to YouTube (or the mock provider) with durable `PublishJob` history. TikTok, Facebook Reels, publish scheduling, and analytics collection remain locked to their later roadmap phases.

@@ -6,6 +6,10 @@ Implemented user music-library records, deterministic local WAV seed tracks, ren
 
 Implemented per-series manual/daily/weekly scheduling using the existing `Series` automation fields. A worker-side minute poller atomically claims due active series, advances `nextGenerationAt`, creates a normal topic-generation project/event, and queues the existing generation job. The Series workspace exposes enable, cadence, next-run, and ownership-validated schedule updates.
 
+# Phase 9 implementation
+
+Implemented YouTube publishing behind the social provider registry. `YouTubeSocialProvider` covers OAuth 2.0 offline/consent authorize, code exchange, token refresh with `SOCIAL_REAUTH_REQUIRED` on `invalid_grant`, resumable uploads with privacy defaults, channel lookup, and analytics reads; all real calls are usage-ledgered. Tokens are encrypted with AES-256-GCM under `TOKEN_ENCRYPTION_KEY` (plain-text fallback only in dev). `PrismaSocialAccountService` and `PublishJobProcessor` persist `SocialAccount`/`PublishJob` (now with `createdAt`/`updatedAt`) and `PublishedPost` rows and drive the video through `PUBLISHING` → `PUBLISHED`; reauth pauses for reconnection while exhausted permanent failures dead-letter and return the video to `READY`. The web layer adds OAuth start/callback, account management, and publish APIs plus a Publishing panel in the video workspace. `pnpm typecheck`, `pnpm lint`, 80 tests (14 files), and `pnpm build` pass.
+
 # FACELESS — Project Report
 
 Technical report of the FACELESS codebase as of `v.0.0` (commit `a19f391`, Aug 2026).
@@ -18,7 +22,7 @@ FACELESS is a production-oriented AI short-video automation platform. A user cre
 Topic -> Script -> Scene plan -> Visual generation -> Narrated voice track -> Word-timed subtitles -> Rendered vertical MP4
 ```
 
-Phase 6 (the renderer) is complete, so the pipeline now produces a real downloadable **1080×1920 @ 30 fps H.264/AAC MP4** with Ken Burns motion, crossfade transitions, normalized narration, optional sidechain-ducked music, and ASS subtitles burned in. Social publishing and analytics remain future phases.
+Phase 6 (the renderer) is complete, so the pipeline now produces a real downloadable **1080×1920 @ 30 fps H.264/AAC MP4** with Ken Burns motion, crossfade transitions, normalized narration, optional sidechain-ducked music, and ASS subtitles burned in. Phase 9 publishes that MP4 to YouTube (or the deterministic mock provider) with encrypted OAuth credentials and durable publish history; analytics collection remains a future phase.
 
 Three core principles govern the design (from `ARCHITECTURE.md`, V4):
 
@@ -196,12 +200,13 @@ Built from domain modules, each can run independently:
 
 - `generation.ts` — routes jobs by name to the correct processor; `permanent` errors reject as BullMQ `UnrecoverableError`.
 - `render.ts` — FFmpeg render with failure persistence + DLQ capture on final failure.
-- `publish.ts`, `analytics.ts` — Phase 0 topology proofs; real adapters come in phases 9–13.
+- `publish.ts` — Phase 9 `PublishJobProcessor` (credentials refresh → resumable upload → `PublishedPost` + `PUBLISHED`) and `PrismaSocialAccountService` with AES-256-GCM token storage.
+- `analytics.ts` — Phase 0 topology proof; the real adapter contract exists in `YouTubeSocialProvider.getAnalytics` (phase 13 wires scheduled collection).
 - `index.ts` — starts all four worker pools.
 
 ## 12. Tests
 
-- **unit** — Vitest (`tests/*.test.ts`): AI routing, generation contracts, pipeline, series, social/queue, storage-render, subtitles, TTS, visual generation.
+- **unit** — Vitest (`tests/*.test.ts`): AI routing, generation contracts, pipeline, series, social/queue, storage-render, subtitles, TTS, visual generation, YouTube provider (`tests/youtube.test.ts`), publish processor (`tests/publish-processor.test.ts`).
 - **smoke suites** (`tests/phase{2..6}-smoke.ts`) — run against real PostgreSQL + isolated local storage, then clean up their records:
   - `phase3` — topic→script→scenes, per-scene visuals, replay idempotency, one-scene regeneration versioning, manual upload normalization to 1080×1920, removal/restart.
   - `phase4` — voice final: synthesizes one `VoiceTrack` (mono 48 kHz WAV), version increments, TTS reuse on image-only edits.
@@ -213,7 +218,7 @@ Run: `pnpm typecheck && pnpm lint && pnpm test && pnpm build`.
 ## 13. Configuration (`packages/config` + `.env.example`)
 
 All settings are Zod-validated with sensible defaults, e.g.:
-`DATABASE_URL`, `REDIS_URL`, `STORAGE_PROVIDER`, `LOCAL_STORAGE_ROOT`, `S3_*`, `MOCK_AI`, `AI_LLM_PROVIDER` (`mock | openai | openrouter`), `AI_TTS_PROVIDER` (`mock | omnivoice-local | openai`), `CLOUDFLARE_*`, `OPENAI_*`, `OMNIVOICE_*`, `SUBTITLE_ALIGNMENT_*`, `FFMPEG_PATH`/`FFPROBE_PATH`, concurrency settings, `MAX_VIDEO_COST_USD`.
+`DATABASE_URL`, `REDIS_URL`, `STORAGE_PROVIDER`, `LOCAL_STORAGE_ROOT`, `S3_*`, `MOCK_AI`, `AI_LLM_PROVIDER` (`mock | openai | openrouter`), `AI_TTS_PROVIDER` (`mock | omnivoice-local | openai`), `CLOUDFLARE_*`, `OPENAI_*`, `OMNIVOICE_*`, `SUBTITLE_ALIGNMENT_*`, `FFMPEG_PATH`/`FFPROBE_PATH`, concurrency settings, `MAX_VIDEO_COST_USD`, `SOCIAL_PROVIDER` (`mock | youtube`), `GOOGLE_CLIENT_ID/SECRET`, `YOUTUBE_API_KEY`, `YOUTUBE_PRIVACY_STATUS`, `SOCIAL_OAUTH_REDIRECT_URL`, `TOKEN_ENCRYPTION_KEY`.
 
 Local neural narration uses the existing OmniVoice environment at `E\:\OmniVoice`; `faster-whisper` runs as a separate CPU process on port `8102` for alignment.
 
@@ -227,9 +232,9 @@ Local neural narration uses the existing OmniVoice environment at `E\:\OmniVoice
 
 ## 15. Current boundaries & roadmap
 
-**Implementation block**: phases 0–6 are all marked `complete`. The chain now ends at `READY` with a validated MP4 and downloadable ASS; it **does not yet publish or collect analytics** — `publish-queue`/`analytics-queue` run the mocked contracts only.
+**Implementation block**: phases 0–9 are all marked `complete`. The chain now ends at `PUBLISHED` — a `READY` video with a final asset can be queued to the `publish-queue` and uploaded to YouTube (or the deterministic mock provider), with encrypted credentials, durable `PublishJob` history, reauth pauses, and DLQ capture. Analytics collection (`analytics-queue`) still runs the mocked contract only.
 
-Phases 7–14 (from `ROADMAP.md`): 7) lightweight editor + background-music library; 8) series scheduling; 9) YouTube; 10) TikTok; 11) Facebook Reels; 12) publish scheduling; 13) analytics collection; 14) evidence-based optimization.
+Phases 10–14 (from `ROADMAP.md`): 10) TikTok; 11) Facebook Reels; 12) publish scheduling; 13) analytics collection; 14) evidence-based optimization.
 
 ## 16. Key file index
 
@@ -247,4 +252,6 @@ Phases 7–14 (from `ROADMAP.md`): 7) lightweight editor + background-music libr
 | Env config | `packages/config/src/index.ts` |
 | SSE events route | `apps/web/app/api/videos/[videoId]/events/route.ts` |
 | Video detail UI | `apps/web/app/(workspace)/videos/[id]/page.tsx` |
+| Social publishing | `packages/social/src/*.ts`, `packages/pipeline/src/publish.ts`, `apps/workers/src/publish.ts` |
+| Publish APIs + UI | `apps/web/app/api/social/**`, `apps/web/components/publish-controls.tsx`, `SOCIAL_APIS.md` |
 | Windows smoke tests | `tests/phase6-smoke.ts` … `tests/phase2-smoke.ts` |
