@@ -42,6 +42,10 @@ const envSchema = z.object({
   MAX_VIDEO_COST_USD: z.coerce.number().positive().default(5),
   MAX_USER_DAILY_COST_USD: z.coerce.number().positive().default(25),
   MAX_USER_MONTHLY_COST_USD: z.coerce.number().positive().default(250),
+  AI_CIRCUIT_OPEN_MS: z.coerce.number().int().positive().default(30_000),
+  AI_IMAGE_MAX_CONCURRENCY: z.coerce.number().int().positive().default(3),
+  IMAGE_GENERATION_ATTEMPTS: z.coerce.number().int().positive().default(4),
+  IMAGE_GENERATION_BACKOFF_MS: z.coerce.number().int().positive().default(15_000),
 });
 
 export type AppConfig = z.infer<typeof envSchema>;

@@ -33,9 +33,36 @@ const worker = createWorker("generation", async (job) => {
     return undefined;
   } catch (error) {
     const normalized = normalizeProviderError(error);
+    const details = error instanceof DomainError ? error.details ?? {} : {};
+    const provider = typeof details.provider === "string" ? details.provider : normalized.provider;
+    logger.warn({
+      domain: "generation",
+      jobId: job.id,
+      jobName: job.name,
+      ...(provider ? { provider } : {}),
+      attempt: job.attemptsMade + 1,
+      ...(normalized.status !== undefined ? { status: normalized.status } : {}),
+      code: normalized.code,
+      message: normalized.message,
+      retryable: normalized.retryable,
+    }, "job.failed");
     if (error instanceof DomainError && error.kind === "permanent") throw new UnrecoverableError(normalized.message);
     throw error instanceof Error ? error : new Error(normalized.message);
   }
 }, config.GENERATION_WORKER_CONCURRENCY, config.REDIS_URL);
-worker.on("failed", (job, error) => logger.error({ domain: "generation", jobId: job?.id, jobName: job?.name, error: normalizeProviderError(error).message }, "job.failure"));
+worker.on("failed", (job, error) => {
+  const normalized = normalizeProviderError(error);
+  const details = error instanceof DomainError ? error.details ?? {} : {};
+  const provider = typeof details.provider === "string" ? details.provider : normalized.provider;
+  logger.error({
+    domain: "generation",
+    jobId: job?.id,
+    jobName: job?.name,
+    ...(provider ? { provider } : {}),
+    ...(normalized.status !== undefined ? { status: normalized.status } : {}),
+    code: normalized.code,
+    error: normalized.message,
+    retryable: normalized.retryable,
+  }, "job.failure");
+});
 logger.info({ domain: "generation", queue: "generation-queue-v2", redisUrl: config.REDIS_URL, concurrency: config.GENERATION_WORKER_CONCURRENCY, subtitlePreset: subtitlePresetVersion }, "worker.startup");

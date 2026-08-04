@@ -11,6 +11,11 @@ import { LocalStorageProvider, S3CompatibleStorageProvider, type StorageProvider
 export type VisualJobData = { videoProjectId: string; revision: number; userId: string; sceneIndex: number };
 type VisualsCompleteHandler = (data: Omit<VisualJobData, "sceneIndex">) => Promise<unknown>;
 
+function visualJobQueueOptions() {
+  const config = getConfig();
+  return { attempts: config.IMAGE_GENERATION_ATTEMPTS, backoffMs: config.IMAGE_GENERATION_BACKOFF_MS };
+}
+
 function mapEvent(row: { id: string; videoProjectId: string; stage: string; eventType: string; progress: number; message: string | null; metadata: Prisma.JsonValue | null; createdAt: Date }): PipelineEvent {
   return { id: row.id, videoProjectId: row.videoProjectId, stage: row.stage, type: row.eventType, progress: row.progress, message: row.message ?? undefined, metadata: row.metadata as Record<string, unknown> | undefined, createdAt: row.createdAt };
 }
@@ -111,14 +116,14 @@ export class VisualGenerationService {
     });
     await publish(transition.event);
     if (transition.complete) await this.onComplete?.({ videoProjectId, revision: project.revision, userId });
-    for (const scene of scenes) if (!readyAssetByIndex.has(scene.sceneIndex)) await this.queues.enqueue("generation", { id: `visual:${videoProjectId}:${project.revision}:${scene.sceneIndex}`, name: "generate-visual", data: { videoProjectId, revision: project.revision, userId, sceneIndex: scene.sceneIndex }, attempts: 3 });
+    for (const scene of scenes) if (!readyAssetByIndex.has(scene.sceneIndex)) await this.queues.enqueue("generation", { id: `visual:${videoProjectId}:${project.revision}:${scene.sceneIndex}`, name: "generate-visual", data: { videoProjectId, revision: project.revision, userId, sceneIndex: scene.sceneIndex }, ...visualJobQueueOptions() });
     return transition.project;
   }
 
   async regenerate(userId: string, videoProjectId: string, sceneIndex: number) {
     const prepared = await this.prepareReplacementRevision(userId, videoProjectId, sceneIndex, "visual.regeneration-started");
     await publish(prepared.event);
-    for (const pendingIndex of prepared.pendingSceneIndexes) await this.queues.enqueue("generation", { id: `visual:${videoProjectId}:${prepared.revision}:${pendingIndex}`, name: "generate-visual", data: { videoProjectId, revision: prepared.revision, userId, sceneIndex: pendingIndex }, attempts: 3 });
+    for (const pendingIndex of prepared.pendingSceneIndexes) await this.queues.enqueue("generation", { id: `visual:${videoProjectId}:${prepared.revision}:${pendingIndex}`, name: "generate-visual", data: { videoProjectId, revision: prepared.revision, userId, sceneIndex: pendingIndex }, ...visualJobQueueOptions() });
     return prepared.project;
   }
 
@@ -132,7 +137,7 @@ export class VisualGenerationService {
     await publish(prepared.event);
     const processor = new VisualAssetWriter(this.storage);
     const asset = await processor.persist({ videoProjectId, revision: prepared.revision, userId, sceneIndex, output: { body: normalized, mimeType: "image/webp", width: 1080, height: 1920 }, provider: "manual-upload", source: "upload" });
-    for (const pendingIndex of prepared.pendingSceneIndexes) if (pendingIndex !== sceneIndex) await this.queues.enqueue("generation", { id: `visual:${videoProjectId}:${prepared.revision}:${pendingIndex}`, name: "generate-visual", data: { videoProjectId, revision: prepared.revision, userId, sceneIndex: pendingIndex }, attempts: 3 });
+    for (const pendingIndex of prepared.pendingSceneIndexes) if (pendingIndex !== sceneIndex) await this.queues.enqueue("generation", { id: `visual:${videoProjectId}:${prepared.revision}:${pendingIndex}`, name: "generate-visual", data: { videoProjectId, revision: prepared.revision, userId, sceneIndex: pendingIndex }, ...visualJobQueueOptions() });
     return asset;
   }
 
@@ -269,7 +274,20 @@ export class VisualJobProcessor {
       return asset;
     } catch (error) {
       const normalized = normalizeProviderError(error);
-      logger.warn({ provider: normalized.provider ?? "unknown", sceneId: data.sceneIndex, attempt: 0, status: normalized.status, message: normalized.message, retryable: normalized.retryable }, "image.provider.failed");
+      const details = error instanceof DomainError ? error.details ?? {} : {};
+      const provider = typeof details.provider === "string" ? details.provider : normalized.provider;
+      const attempt = typeof details.attempt === "number" ? details.attempt : undefined;
+      const status = typeof details.status === "number" ? details.status : normalized.status;
+      logger.warn({
+        ...(provider ? { provider } : {}),
+        sceneId: data.sceneIndex,
+        ...(attempt !== undefined ? { attempt } : {}),
+        ...(status !== undefined ? { status } : {}),
+        code: typeof details.code === "string" ? details.code : normalized.code,
+        message: normalized.message,
+        retryable: normalized.retryable,
+        ...(typeof details.providersSkipped !== "undefined" ? { providersSkipped: details.providersSkipped } : {}),
+      }, "image.provider.failed");
       if (!(error instanceof DomainError && error.code === "STALE_REVISION")) await db.$transaction([db.pipelineDependency.updateMany({ where: { videoProjectId: data.videoProjectId, revision: data.revision, key: dependencyKey(data.sceneIndex) }, data: { state: "FAILED" } }), db.videoProject.updateMany({ where: { id: data.videoProjectId, revision: data.revision }, data: { status: "FAILED", errorCode: error instanceof DomainError ? error.code : "IMAGE_GENERATION_FAILED", errorMessage: normalized.message } })]);
       throw error;
     }

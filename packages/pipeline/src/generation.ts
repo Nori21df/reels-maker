@@ -19,6 +19,7 @@ import {
   scenePlanOutputSchema,
   scriptOutputSchema,
   topicOutputSchema,
+  type AIProvider,
   type SceneOutput,
   type ScriptOutput,
   type TopicOutput,
@@ -65,13 +66,25 @@ export function createGenerationRouter() {
   } else {
     registry.register({ provider: new DeterministicGenerationProvider(), enabled: true, priority: 1, models: ["mock-structured-v2"] });
   }
+  const imageProviders: Array<{ provider: AIProvider; models: string[] }> = [];
   if (config.AI_IMAGE_PROVIDER === "nvidia-nim") {
     if (!config.NVIDIA_NIM_KEY) throw new DomainError("NVIDIA_NIM_KEY_REQUIRED", "AI_IMAGE_PROVIDER=nvidia-nim requires NVIDIA_NIM_KEY");
-    registry.register({ provider: new NvidiaNimFlux2ImageProvider(config.NVIDIA_NIM_KEY, config.NVIDIA_NIM_IMAGE_MODEL), enabled: true, priority: 1, models: [config.NVIDIA_NIM_IMAGE_MODEL] });
+    imageProviders.push({ provider: new NvidiaNimFlux2ImageProvider(config.NVIDIA_NIM_KEY, config.NVIDIA_NIM_IMAGE_MODEL), models: [config.NVIDIA_NIM_IMAGE_MODEL] });
+    if (config.CLOUDFLARE_ACCOUNT_ID && config.CLOUDFLARE_API_KEY) {
+      imageProviders.push({ provider: new CloudflareFlux2ImageProvider(config.CLOUDFLARE_ACCOUNT_ID, config.CLOUDFLARE_API_KEY, config.CLOUDFLARE_IMAGE_MODEL), models: [config.CLOUDFLARE_IMAGE_MODEL] });
+      logger.info({ primary: "nvidia-nim", fallback: "cloudflare-workers-ai" }, "ai.image.fallback.registered");
+    }
   } else {
     if (!config.CLOUDFLARE_ACCOUNT_ID || !config.CLOUDFLARE_API_KEY) throw new DomainError("CLOUDFLARE_IMAGE_CONFIG_REQUIRED", "Cloudflare visuals require CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_KEY");
-    registry.register({ provider: new CloudflareFlux2ImageProvider(config.CLOUDFLARE_ACCOUNT_ID, config.CLOUDFLARE_API_KEY, config.CLOUDFLARE_IMAGE_MODEL), enabled: true, priority: 1, models: [config.CLOUDFLARE_IMAGE_MODEL] });
+    imageProviders.push({ provider: new CloudflareFlux2ImageProvider(config.CLOUDFLARE_ACCOUNT_ID, config.CLOUDFLARE_API_KEY, config.CLOUDFLARE_IMAGE_MODEL), models: [config.CLOUDFLARE_IMAGE_MODEL] });
+    if (config.NVIDIA_NIM_KEY) {
+      imageProviders.push({ provider: new NvidiaNimFlux2ImageProvider(config.NVIDIA_NIM_KEY, config.NVIDIA_NIM_IMAGE_MODEL), models: [config.NVIDIA_NIM_IMAGE_MODEL] });
+      logger.info({ primary: "cloudflare-workers-ai", fallback: "nvidia-nim" }, "ai.image.fallback.registered");
+    }
   }
+  imageProviders.forEach((registration, index) => {
+    registry.register({ provider: registration.provider, enabled: true, priority: index + 1, models: registration.models, concurrency: config.AI_IMAGE_MAX_CONCURRENCY });
+  });
   if (config.AI_TTS_PROVIDER === "openai") {
     if (!config.OPENAI_API_KEY) throw new DomainError("OPENAI_API_KEY_REQUIRED", "AI_TTS_PROVIDER=openai requires OPENAI_API_KEY");
     registry.register({ provider: new OpenAITTSProvider(config.OPENAI_API_KEY, config.OPENAI_TTS_MODEL), enabled: true, priority: 1, models: [config.OPENAI_TTS_MODEL] });
@@ -80,7 +93,7 @@ export function createGenerationRouter() {
   } else {
     registry.register({ provider: new DeterministicTTSProvider(), enabled: true, priority: 1, models: ["mock-narrator-v1"] });
   }
-  return new AIRouter(registry, new CircuitBreaker(), new MemoryQuotaTracker(), new PrismaUsageLedger());
+  return new AIRouter(registry, new CircuitBreaker(3, config.AI_CIRCUIT_OPEN_MS), new MemoryQuotaTracker(), new PrismaUsageLedger());
 }
 
 export class VideoGenerationService {

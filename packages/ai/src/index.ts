@@ -18,7 +18,10 @@ export type ProviderRegistration = {
   models: string[];
   costProfile?: Record<string, number>;
   quotaProfile?: Record<string, number>;
+  concurrency?: number;
 };
+
+export type SkippedProvider = { provider: string; reason: "circuit-open" | "quota-exhausted"; circuitState?: CircuitState["state"] };
 
 export class AIProviderRegistry {
   private readonly registrations = new Map<string, ProviderRegistration>();
@@ -38,20 +41,34 @@ export class CircuitBreaker {
   constructor(private readonly threshold = 3, private readonly cooldownMs = 30_000, private readonly now = () => Date.now()) {}
   state(providerId: string) {
     const current = this.states.get(providerId) ?? { state: "CLOSED" as const, failures: 0, successCount: 0, failureCount: 0 };
-    if (current.state === "OPEN" && current.openedAt !== undefined && this.now() - current.openedAt >= this.cooldownMs) current.state = "HALF_OPEN";
-    this.states.set(providerId, current);
+    if (current.state === "OPEN" && current.openedAt !== undefined && this.now() - current.openedAt >= this.cooldownMs) {
+      current.state = "HALF_OPEN";
+      this.states.set(providerId, current);
+      logger.info({ provider: providerId }, "ai.circuit.half_open");
+    } else {
+      this.states.set(providerId, current);
+    }
     return current.state;
   }
   canExecute(providerId: string) { return this.state(providerId) !== "OPEN"; }
   success(providerId: string) {
     const current = this.states.get(providerId) ?? { state: "CLOSED" as const, failures: 0, successCount: 0, failureCount: 0 };
+    const wasOpen = current.state !== "CLOSED";
     Object.assign(current, { state: "CLOSED", failures: 0, openedAt: undefined, successCount: current.successCount + 1 });
     this.states.set(providerId, current);
+    if (wasOpen) logger.info({ provider: providerId }, "ai.circuit.closed");
   }
   failure(providerId: string) {
     const current = this.states.get(providerId) ?? { state: "CLOSED" as const, failures: 0, successCount: 0, failureCount: 0 };
-    current.failures += 1; current.failureCount += 1;
-    if (current.failures >= this.threshold || current.state === "HALF_OPEN") Object.assign(current, { state: "OPEN", openedAt: this.now() });
+    const shouldOpen = current.state === "HALF_OPEN" || current.failures + 1 >= this.threshold;
+    current.failures += 1;
+    current.failureCount += 1;
+    if (shouldOpen && current.state !== "OPEN") {
+      Object.assign(current, { state: "OPEN", openedAt: this.now() });
+      this.states.set(providerId, current);
+      logger.info({ provider: providerId, failures: current.failures, threshold: this.threshold }, "ai.circuit.opened");
+      return;
+    }
     this.states.set(providerId, current);
   }
 }
@@ -80,7 +97,32 @@ async function withTimeout<T>(operation: Promise<T>, timeoutMs: number): Promise
   try { return await Promise.race([operation, timeout]); } finally { if (timer) clearTimeout(timer); }
 }
 
+class AsyncSemaphore {
+  private readonly waiters: Array<() => void> = [];
+  private active = 0;
+  constructor(private readonly limit: number) {}
+  run<T>(task: () => Promise<T>): Promise<T> {
+    if (this.active < this.limit) {
+      this.active += 1;
+      return this.guarded(task);
+    }
+    return new Promise<T>((resolve, reject) => {
+      this.waiters.push(() => { this.guarded(task).then(resolve, reject); });
+    });
+  }
+  private guarded<T>(task: () => Promise<T>): Promise<T> {
+    try { return task().finally(() => this.release()); }
+    catch (error) { this.release(); return Promise.reject(error); }
+  }
+  private release(): void {
+    const next = this.waiters.shift();
+    if (next) next();
+    else this.active -= 1;
+  }
+}
+
 export class AIRouter {
+  private readonly semaphores = new Map<string, AsyncSemaphore>();
   constructor(
     private readonly registry: AIProviderRegistry,
     private readonly circuit: CircuitBreaker,
@@ -89,18 +131,61 @@ export class AIRouter {
     private readonly policies = defaultPolicies,
   ) {}
 
+  private sceneIdOf(request: AIRequest): number | undefined {
+    const input = request.input as { sceneIndex?: unknown };
+    return typeof input?.sceneIndex === "number" ? input.sceneIndex : undefined;
+  }
+
+  private concurrencyFor(candidate: ProviderRegistration): number {
+    if (candidate.concurrency !== undefined && candidate.concurrency > 0) return candidate.concurrency;
+    return candidate.provider.capability === "image" ? 3 : Number.POSITIVE_INFINITY;
+  }
+
+  private runWithConcurrency<T>(providerId: string, concurrency: number, task: () => Promise<T>): Promise<T> {
+    if (!Number.isFinite(concurrency)) return task();
+    let semaphore = this.semaphores.get(providerId);
+    if (!semaphore) { semaphore = new AsyncSemaphore(concurrency); this.semaphores.set(providerId, semaphore); }
+    return semaphore.run(task);
+  }
+
   async execute<T>(request: AIRequest): Promise<AIResult<T>> {
     const capability = taskCapabilities[request.task];
     const candidates = this.registry.forCapability(capability);
-    let lastError: unknown;
+    const sceneId = this.sceneIdOf(request);
+    logger.info({
+      task: request.task,
+      ...(sceneId === undefined ? {} : { sceneId }),
+      candidateProviders: candidates.map((candidate) => candidate.provider.id),
+    }, "ai.router.started");
+    if (candidates.length === 0) {
+      throw new DomainError("NO_AI_PROVIDER_AVAILABLE", `No ${capability} provider is configured`, "permanent", { task: request.task, ...(sceneId === undefined ? {} : { sceneId }) });
+    }
+    const skippedProviders: SkippedProvider[] = [];
+    const providersAttempted: string[] = [];
+    let lastError: DomainError | undefined;
+    let lastProviderId: string | undefined;
+    let lastAttempt: number | undefined;
     for (const candidate of candidates) {
-      if (!this.circuit.canExecute(candidate.provider.id) || !(await this.quota.canExecute(candidate.provider.id, request.task))) continue;
+      const providerId = candidate.provider.id;
+      const circuitState = this.circuit.state(providerId);
+      if (circuitState === "OPEN") {
+        skippedProviders.push({ provider: providerId, reason: "circuit-open", circuitState });
+        logger.warn({ provider: providerId, task: request.task, ...(sceneId === undefined ? {} : { sceneId }), circuitState }, "ai.provider.skipped");
+        continue;
+      }
+      if (!(await this.quota.canExecute(providerId, request.task))) {
+        skippedProviders.push({ provider: providerId, reason: "quota-exhausted" });
+        logger.warn({ provider: providerId, task: request.task, ...(sceneId === undefined ? {} : { sceneId }), reason: "quota-exhausted" }, "ai.provider.skipped");
+        continue;
+      }
       const policy = this.policies[capability];
+      const concurrency = this.concurrencyFor(candidate);
+      providersAttempted.push(providerId);
       for (let attempt = 1; attempt <= policy.attempts; attempt++) {
         try {
-          const result = await withTimeout(candidate.provider.execute<T>(request), policy.timeoutMs);
-          this.circuit.success(candidate.provider.id);
-          await this.quota.consume(candidate.provider.id, request.task);
+          const result = await this.runWithConcurrency(providerId, concurrency, () => withTimeout(candidate.provider.execute<T>(request), policy.timeoutMs));
+          this.circuit.success(providerId);
+          await this.quota.consume(providerId, request.task);
           await this.usage.record({
             userId: request.userId, seriesId: request.seriesId, videoProjectId: request.videoProjectId,
             category: capability === "llm" ? "LLM" : capability === "image" ? "IMAGE_GENERATION" : "TTS",
@@ -108,24 +193,53 @@ export class AIRouter {
             quantity: result.usage.quantity, unit: result.usage.unit, estimatedCostUsd: result.usage.estimatedCostUsd,
             metadata: result.usage.inputTokens === undefined ? undefined : { inputTokens: result.usage.inputTokens, outputTokens: result.usage.outputTokens },
           });
+          if (providersAttempted.length > 1) {
+            logger.info({ task: request.task, ...(sceneId === undefined ? {} : { sceneId }), from: providersAttempted[0], to: providerId, attempt }, "ai.provider.fallback");
+          }
           return { ...result, provider: candidate.provider.id };
         } catch (error) {
           const normalized = normalizeProviderError(error);
           const providerError = error instanceof DomainError
             ? error
-            : new DomainError(normalized.code ?? "PROVIDER_EXECUTION_FAILED", normalized.message, normalized.retryable ? "retryable" : "permanent", { status: normalized.status, provider: candidate.provider.id });
+            : new DomainError(normalized.code ?? "PROVIDER_EXECUTION_FAILED", normalized.message, normalized.retryable ? "retryable" : "permanent", { provider: normalized.provider ?? providerId, status: normalized.status, originalCode: normalized.code });
           lastError = providerError;
+          lastProviderId = providerId;
+          lastAttempt = attempt;
           const retryable = providerError.kind === "retryable";
-          logger.warn({ provider: candidate.provider.id, task: request.task, sceneId: typeof (request.input as { sceneIndex?: unknown })?.sceneIndex === "number" ? (request.input as { sceneIndex: number }).sceneIndex : undefined, attempt, status: normalized.status, message: normalized.message, retryable }, "image.provider.failed");
+          logger.warn({ provider: providerId, task: request.task, ...(sceneId === undefined ? {} : { sceneId }), attempt, status: normalized.status, code: normalized.code, message: normalized.message, retryable }, "image.provider.failed");
           if (!retryable || attempt === policy.attempts) {
-            if (retryable) this.circuit.failure(candidate.provider.id);
+            if (retryable) this.circuit.failure(providerId);
             break;
           }
         }
       }
     }
+    if (!lastError && skippedProviders.length > 0) {
+      throw new DomainError(
+        "AI_PROVIDERS_TEMPORARILY_UNAVAILABLE",
+        `All ${capability} providers are temporarily unavailable`,
+        "retryable",
+        { task: request.task, ...(sceneId === undefined ? {} : { sceneId }), providers: skippedProviders, providersAttempted, providersSkipped: skippedProviders },
+      );
+    }
     const normalized = normalizeProviderError(lastError);
-    throw new DomainError("NO_AI_PROVIDER_AVAILABLE", `No healthy provider could execute the task. Last error: ${normalized.message}`, normalized.retryable ? "retryable" : "permanent", { cause: normalized.message, causeCode: normalized.code, status: normalized.status });
+    const lastDetails = lastError instanceof DomainError && lastError.details ? lastError.details : {};
+    throw new DomainError(
+      "NO_AI_PROVIDER_AVAILABLE",
+      `No healthy provider could execute the task. Last error from ${lastProviderId ?? "unknown"}: ${normalized.message}`,
+      normalized.retryable ? "retryable" : "permanent",
+      {
+        provider: lastProviderId ?? normalized.provider,
+        status: typeof lastDetails.status === "number" ? lastDetails.status : normalized.status,
+        code: normalized.code,
+        causeCode: lastError instanceof DomainError ? lastError.code : undefined,
+        cause: normalized.message,
+        attempt: lastAttempt,
+        ...(sceneId === undefined ? {} : { sceneId }),
+        providersAttempted,
+        providersSkipped: skippedProviders,
+      },
+    );
   }
 }
 

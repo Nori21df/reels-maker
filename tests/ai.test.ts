@@ -112,5 +112,73 @@ describe("AI routing foundation", () => {
     expect([...callsByScene.entries()].filter(([sceneIndex]) => sceneIndex !== 4).map(([, calls]) => calls)).toEqual([1, 1, 1, 1]);
     expect(callsByScene.get(4)).toBe(2);
   });
+
+  it("skips an OPEN NVIDIA circuit and falls back to a healthy Cloudflare provider", async () => {
+    const nvidia = { id: "nvidia-nim", capability: "image" as const, execute: async () => { throw new DomainError("NVIDIA_NIM_RATE_LIMIT", "NVIDIA NIM returned HTTP 429: rate limited", "retryable", { provider: "nvidia-nim", status: 429 }); } };
+    const cloudflare = { id: "cloudflare-workers-ai", capability: "image" as const, execute: async <T>(request: AIRequest) => ({ output: { sceneIndex: (request.input as { sceneIndex: number }).sceneIndex } as T, model: "cf-flux", usage: { quantity: 1, unit: "IMAGE" } }) };
+    const registry = new AIProviderRegistry();
+    registry.register({ provider: nvidia, enabled: true, priority: 1, models: [] });
+    registry.register({ provider: cloudflare, enabled: true, priority: 2, models: [] });
+    const circuit = new CircuitBreaker(2, 100);
+    circuit.failure("nvidia-nim");
+    circuit.failure("nvidia-nim");
+    expect(circuit.state("nvidia-nim")).toBe("OPEN");
+    const usage = new MemoryUsageLedger();
+    const router = new AIRouter(registry, circuit, new MemoryQuotaTracker(), usage, { llm: { attempts: 1, timeoutMs: 100 }, image: { attempts: 1, timeoutMs: 100 }, tts: { attempts: 1, timeoutMs: 100 } });
+    const result = await router.execute({ task: "image-generation", input: { sceneIndex: 3 } });
+    expect(result.provider).toBe("cloudflare-workers-ai");
+    expect(usage.records[0]?.provider).toBe("cloudflare-workers-ai");
+  });
+
+  it("throws a retryable AI_PROVIDERS_TEMPORARILY_UNAVAILABLE when every provider circuit is OPEN", async () => {
+    const nvidia = { id: "nvidia-nim", capability: "image" as const, execute: async () => { throw new DomainError("NVIDIA_NIM_RATE_LIMIT", "rate limited", "retryable", { provider: "nvidia-nim", status: 429 }); } };
+    const cloudflare = { id: "cloudflare-workers-ai", capability: "image" as const, execute: async () => { throw new DomainError("CLOUDFLARE_RATE_LIMIT", "rate limited", "retryable", { provider: "cloudflare-workers-ai", status: 429 }); } };
+    const registry = new AIProviderRegistry();
+    registry.register({ provider: nvidia, enabled: true, priority: 1, models: [] });
+    registry.register({ provider: cloudflare, enabled: true, priority: 2, models: [] });
+    const circuit = new CircuitBreaker(2, 100);
+    for (const id of ["nvidia-nim", "cloudflare-workers-ai"]) { circuit.failure(id); circuit.failure(id); }
+    const router = new AIRouter(registry, circuit, new MemoryQuotaTracker(), new MemoryUsageLedger(), { llm: { attempts: 1, timeoutMs: 100 }, image: { attempts: 1, timeoutMs: 100 }, tts: { attempts: 1, timeoutMs: 100 } });
+    const error = await router.execute({ task: "image-generation", input: { sceneIndex: 4 } }).catch((caught) => caught);
+    expect(error).toMatchObject({ code: "AI_PROVIDERS_TEMPORARILY_UNAVAILABLE", kind: "retryable" });
+    expect((error as Error).message).toBe("All image providers are temporarily unavailable");
+    expect((error as Error).message).not.toContain("Unknown provider error");
+    expect(error.details).toMatchObject({ providers: [{ provider: "nvidia-nim", reason: "circuit-open" }, { provider: "cloudflare-workers-ai", reason: "circuit-open" }] });
+  });
+
+  it("falls back to Cloudflare when NVIDIA fails retryably", async () => {
+    const nvidia = { id: "nvidia-nim", capability: "image" as const, execute: async () => { throw new DomainError("NVIDIA_NIM_RATE_LIMIT", "NVIDIA NIM returned HTTP 429: rate limited", "retryable", { provider: "nvidia-nim", status: 429 }); } };
+    const cloudflare = { id: "cloudflare-workers-ai", capability: "image" as const, execute: async <T>(request: AIRequest) => ({ output: { sceneIndex: (request.input as { sceneIndex: number }).sceneIndex } as T, model: "cf-flux", usage: { quantity: 1, unit: "IMAGE" } }) };
+    const registry = new AIProviderRegistry();
+    registry.register({ provider: nvidia, enabled: true, priority: 1, models: [] });
+    registry.register({ provider: cloudflare, enabled: true, priority: 2, models: [] });
+    const circuit = new CircuitBreaker(2, 100);
+    const router = new AIRouter(registry, circuit, new MemoryQuotaTracker(), new MemoryUsageLedger(), { llm: { attempts: 1, timeoutMs: 100 }, image: { attempts: 1, timeoutMs: 100 }, tts: { attempts: 1, timeoutMs: 100 } });
+    const result = await router.execute({ task: "image-generation", input: { sceneIndex: 2 } });
+    expect(result.provider).toBe("cloudflare-workers-ai");
+  });
+
+  it("keeps the aggregate retryable when the only provider fails with 429", async () => {
+    const registry = new AIProviderRegistry();
+    registry.register({ provider: { id: "nvidia-nim", capability: "image", execute: async () => { throw new DomainError("NVIDIA_NIM_RATE_LIMIT", "NVIDIA NIM returned HTTP 429: rate limited", "retryable", { provider: "nvidia-nim", status: 429 }); } }, enabled: true, priority: 1, models: [] });
+    const router = new AIRouter(registry, new CircuitBreaker(3, 100), new MemoryQuotaTracker(), new MemoryUsageLedger(), { llm: { attempts: 1, timeoutMs: 100 }, image: { attempts: 1, timeoutMs: 100 }, tts: { attempts: 1, timeoutMs: 100 } });
+    const error = await router.execute({ task: "image-generation", input: { sceneIndex: 3 } }).catch((caught) => caught);
+    expect(error).toMatchObject({ code: "NO_AI_PROVIDER_AVAILABLE", kind: "retryable", details: { provider: "nvidia-nim", status: 429 } });
+    expect((error as Error).message).toContain("Last error from nvidia-nim");
+    expect((error as Error).message).toContain("NVIDIA NIM returned HTTP 429: rate limited");
+  });
+
+  it("keeps the aggregate permanent with the last provider's actual error when all providers fail permanently", async () => {
+    const nvidia = { id: "nvidia-nim", capability: "image" as const, execute: async () => { throw new DomainError("NVIDIA_NIM_IMAGE_REQUEST_FAILED", "NVIDIA NIM returned HTTP 422: width must be divisible by 16", "permanent", { provider: "nvidia-nim", status: 422 }); } };
+    const cloudflare = { id: "cloudflare-workers-ai", capability: "image" as const, execute: async () => { throw new DomainError("CLOUDFLARE_IMAGE_REQUEST_FAILED", "Cloudflare Workers AI returned HTTP 400: bad prompt", "permanent", { provider: "cloudflare-workers-ai", status: 400 }); } };
+    const registry = new AIProviderRegistry();
+    registry.register({ provider: nvidia, enabled: true, priority: 1, models: [] });
+    registry.register({ provider: cloudflare, enabled: true, priority: 2, models: [] });
+    const router = new AIRouter(registry, new CircuitBreaker(3, 100), new MemoryQuotaTracker(), new MemoryUsageLedger(), { llm: { attempts: 1, timeoutMs: 100 }, image: { attempts: 1, timeoutMs: 100 }, tts: { attempts: 1, timeoutMs: 100 } });
+    const error = await router.execute({ task: "image-generation", input: { sceneIndex: 5 } }).catch((caught) => caught);
+    expect(error).toMatchObject({ code: "NO_AI_PROVIDER_AVAILABLE", kind: "permanent", details: { provider: "cloudflare-workers-ai", status: 400 } });
+    expect((error as Error).message).toContain("Last error from cloudflare-workers-ai");
+    expect((error as Error).message).toContain("Cloudflare Workers AI returned HTTP 400: bad prompt");
+  });
 });
 

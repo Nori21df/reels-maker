@@ -87,7 +87,28 @@ describe("Phase 3 visual generation", () => {
     const fetchMock = vi.fn<(input: string | URL | Request, init?: RequestInit) => Promise<Response>>(async () => new Response(JSON.stringify({ detail: "width must be divisible by 16" }), { status: 422 }));
     const provider = new NvidiaNimFlux2ImageProvider("nim-secret", "black-forest-labs/flux.2-klein-4b", fetchMock);
     const error = await provider.execute({ task: "image-generation", input: { prompt: "cinematic portrait scene with a centered subject and no text", width: 768, height: 1344, sceneIndex: 4 } }).catch((caught) => caught);
-    expect(error).toMatchObject({ code: "NVIDIA_NIM_IMAGE_REQUEST_FAILED", kind: "permanent", details: { status: 422, sceneId: 4, provider: "nvidia" } });
-    expect((error as Error).message).toBe("NVIDIA NIM HTTP 422: width must be divisible by 16");
+    expect(error).toMatchObject({ code: "NVIDIA_NIM_IMAGE_REQUEST_FAILED", kind: "permanent", details: { status: 422, sceneId: 4, provider: "nvidia-nim" } });
+    expect((error as Error).message).toBe("NVIDIA NIM returned HTTP 422: width must be divisible by 16");
+  });
+
+  it("classifies NVIDIA HTTP 429 as a retryable rate limit with provider metadata", async () => {
+    const fetchMock = vi.fn<(input: string | URL | Request, init?: RequestInit) => Promise<Response>>(async () => new Response(JSON.stringify({ detail: "Request rate limit exceeded" }), { status: 429 }));
+    const provider = new NvidiaNimFlux2ImageProvider("nim-secret", "black-forest-labs/flux.2-klein-4b", fetchMock);
+    const error = await provider.execute({ task: "image-generation", input: { prompt: "cinematic portrait scene with a centered subject and no text", width: 768, height: 1344, sceneIndex: 3 } }).catch((caught) => caught);
+    expect(error).toMatchObject({ code: "NVIDIA_NIM_RATE_LIMIT", kind: "retryable", details: { provider: "nvidia-nim", status: 429, sceneId: 3 } });
+    expect((error as Error).message).toBe("NVIDIA NIM returned HTTP 429: Request rate limit exceeded");
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it("normalizes oversized dimensions before the first NVIDIA API request", async () => {
+    const jpeg = await sharp({ create: { width: 256, height: 256, channels: 3, background: "#456789" } }).jpeg().toBuffer();
+    const fetchMock = vi.fn<(input: string | URL | Request, init?: RequestInit) => Promise<Response>>(async () => new Response(JSON.stringify({ images: [{ base64: jpeg.toString("base64") }] }), { status: 200 }));
+    const provider = new NvidiaNimFlux2ImageProvider("nim-secret", "black-forest-labs/flux.2-klein-4b", fetchMock);
+    await provider.execute<ImageGenerationOutput>({ task: "image-generation", input: { prompt: "cinematic portrait scene with a centered subject and no text", width: 1080, height: 1920, sceneIndex: 0 } });
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const body = JSON.parse(fetchMock.mock.calls[0]![1]?.body as string);
+    expect(body.width * body.height).toBeLessThanOrEqual(MAX_NVIDIA_IMAGE_PIXELS);
+    expect(body.width % 16).toBe(0);
+    expect(body.height % 16).toBe(0);
   });
 });

@@ -88,7 +88,7 @@ function providerErrorMessage(value: unknown): string | undefined {
 }
 
 function isRetryableProviderFailure(status: number | undefined, code?: string) {
-  return status === 408 || status === 429 || (status !== undefined && status >= 500)
+  return status === 408 || status === 409 || status === 429 || (status !== undefined && status >= 500)
     || ["ECONNABORTED", "ECONNREFUSED", "ECONNRESET", "EAI_AGAIN", "ENETUNREACH", "ENOTFOUND", "ERR_NETWORK", "ETIMEDOUT", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_SOCKET"].includes(code ?? "");
 }
 

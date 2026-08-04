@@ -94,7 +94,7 @@ function responseErrorMessage(body: string) {
     if (typeof value.message === "string" && value.message) return value.message;
     if (value.error && typeof value.error === "object" && typeof (value.error as { message?: unknown }).message === "string") return (value.error as { message: string }).message;
   } catch {}
-  return body.slice(0, 500) || "Unknown provider error";
+  return body.slice(0, 500) || undefined;
 }
 
 export class CloudflareFlux2ImageProvider implements AIProvider {
@@ -144,9 +144,9 @@ export class CloudflareFlux2ImageProvider implements AIProvider {
         providerMessage = payload.errors?.map((item) => item.message).filter(Boolean).join("; ") || providerMessage;
       } catch {}
       const dailyQuotaExhausted = response.status === 429 && /daily free allocation|used up.*neurons|account limited/iu.test(providerMessage);
-      const retryable = !dailyQuotaExhausted && (response.status === 408 || response.status === 429 || response.status >= 500);
-      const code = dailyQuotaExhausted ? "CLOUDFLARE_DAILY_QUOTA_EXHAUSTED" : "CLOUDFLARE_IMAGE_REQUEST_FAILED";
-      throw new DomainError(code, `Cloudflare Workers AI returned HTTP ${response.status}${providerMessage ? `: ${providerMessage}` : ""}`, retryable ? "retryable" : "permanent", { status: response.status });
+      const retryable = !dailyQuotaExhausted && (response.status === 408 || response.status === 409 || response.status === 429 || response.status >= 500);
+      const code = dailyQuotaExhausted ? "CLOUDFLARE_DAILY_QUOTA_EXHAUSTED" : response.status === 429 ? "CLOUDFLARE_RATE_LIMIT" : "CLOUDFLARE_IMAGE_REQUEST_FAILED";
+      throw new DomainError(code, `Cloudflare Workers AI returned HTTP ${response.status}${providerMessage ? `: ${providerMessage}` : ""}`, retryable ? "retryable" : "permanent", { status: response.status, provider: "cloudflare-workers-ai", responseBody: responseText.slice(0, 2_000) });
     }
 
     let encodedImage: string;
@@ -197,7 +197,7 @@ export class NvidiaNimFlux2ImageProvider implements AIProvider {
     const seed = (Number.parseInt(seedHash.slice(0, 8), 16) % 2_147_483_647) + 1;
     let requestDimensions = normalizeImageSizeForProvider("nvidia-nim", input.width, input.height);
     if (requestDimensions.width !== input.width || requestDimensions.height !== input.height) {
-      logger.debug({ provider: "nvidia", requestedWidth: input.width, requestedHeight: input.height, normalizedWidth: requestDimensions.width, normalizedHeight: requestDimensions.height, requestedPixels: input.width * input.height, normalizedPixels: requestDimensions.width * requestDimensions.height }, "image.size.normalized");
+      logger.debug({ provider: "nvidia-nim", requestedWidth: input.width, requestedHeight: input.height, actualWidth: requestDimensions.width, actualHeight: requestDimensions.height, requestedPixels: input.width * input.height, actualPixels: requestDimensions.width * requestDimensions.height }, "image.size.normalized");
     }
     let retriedForSize = false;
     let response: Response;
@@ -211,14 +211,14 @@ export class NvidiaNimFlux2ImageProvider implements AIProvider {
         });
       } catch (error) {
         const normalized = normalizeProviderError(error);
-        throw new DomainError("NVIDIA_NIM_UNAVAILABLE", `NVIDIA NIM request failed: ${normalized.message}`, "retryable", { status: normalized.status, cause: normalized.message, sceneId: input.sceneIndex, attempt: retriedForSize ? 2 : 1, provider: "nvidia" });
+        throw new DomainError("NVIDIA_NIM_UNAVAILABLE", `NVIDIA NIM request failed: ${normalized.message}`, "retryable", { status: normalized.status, cause: normalized.message, sceneId: input.sceneIndex, attempt: retriedForSize ? 2 : 1, provider: "nvidia-nim" });
       }
       responseText = await response.text();
       const reportedMaxPixels = response.status === 422 ? maxPixelsFromNvidiaSizeError(responseText) : undefined;
       if (!response.ok && !retriedForSize && reportedMaxPixels && isNvidiaSizeLimitError(responseText)) {
         const retryDimensions = normalizeImageSizeForProvider("nvidia-nim", requestDimensions.width, requestDimensions.height, reportedMaxPixels);
         if (retryDimensions.width !== requestDimensions.width || retryDimensions.height !== requestDimensions.height) {
-          logger.warn({ provider: "nvidia", oldWidth: requestDimensions.width, oldHeight: requestDimensions.height, newWidth: retryDimensions.width, newHeight: retryDimensions.height }, "image.size.retry");
+          logger.warn({ provider: "nvidia-nim", oldWidth: requestDimensions.width, oldHeight: requestDimensions.height, newWidth: retryDimensions.width, newHeight: retryDimensions.height }, "image.size.retry");
           requestDimensions = retryDimensions;
           retriedForSize = true;
           continue;
@@ -228,9 +228,14 @@ export class NvidiaNimFlux2ImageProvider implements AIProvider {
     }
     if (!response.ok) {
       const providerMessage = responseErrorMessage(responseText);
-      const retryable = response.status === 408 || response.status === 429 || response.status >= 500;
-      logger.warn({ provider: "nvidia", sceneId: input.sceneIndex, task: request.task, attempt: retriedForSize ? 2 : 1, status: response.status, message: providerMessage || "Unknown provider error", retryable }, "image.provider.failed");
-      throw new DomainError("NVIDIA_NIM_IMAGE_REQUEST_FAILED", `NVIDIA NIM HTTP ${response.status}: ${providerMessage || "Unknown provider error"}`, retryable ? "retryable" : "permanent", { status: response.status, responseBody: responseText.slice(0, 2_000), sceneId: input.sceneIndex, attempt: retriedForSize ? 2 : 1, provider: "nvidia" });
+      const status = response.status;
+      const retryable = status === 408 || status === 409 || status === 429 || status >= 500;
+      const code = status === 429 ? "NVIDIA_NIM_RATE_LIMIT"
+        : status === 408 ? "NVIDIA_NIM_TIMEOUT"
+        : status === 409 ? "NVIDIA_NIM_CONFLICT"
+        : "NVIDIA_NIM_IMAGE_REQUEST_FAILED";
+      logger.warn({ provider: "nvidia-nim", sceneId: input.sceneIndex, task: request.task, attempt: retriedForSize ? 2 : 1, status, code, message: providerMessage ?? `NVIDIA NIM returned HTTP ${status}`, retryable }, "image.provider.failed");
+      throw new DomainError(code, `NVIDIA NIM returned HTTP ${status}${providerMessage ? `: ${providerMessage}` : ""}`, retryable ? "retryable" : "permanent", { status, responseBody: responseText.slice(0, 2_000), sceneId: input.sceneIndex, attempt: retriedForSize ? 2 : 1, provider: "nvidia-nim" });
     }
 
     let source: Buffer;
