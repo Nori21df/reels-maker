@@ -186,7 +186,7 @@ export class VideoGenerationService {
       const target = await tx.scene.findUnique({ where: { videoProjectId_revision_sceneIndex: { videoProjectId, revision: project.revision, sceneIndex } } });
       if (!target) throw new DomainError("SCENE_NOT_FOUND", "Scene was not found");
       if (patch.motion === undefined && patch.transition === undefined && patch.narration === undefined) return { changed: false as const };
-      const cloned = await cloneCurrentRevision(tx, project, { cloneVoiceAndSubtitles: !narrationChanged, cloneMusic: true });
+      const cloned = await cloneCurrentRevision(tx, project, { cloneVoice: !narrationChanged, cloneSubtitles: !narrationChanged, cloneMusic: true });
       const scene = await tx.scene.update({ where: { videoProjectId_revision_sceneIndex: { videoProjectId, revision: cloned.revision, sceneIndex } }, data: { ...(patch.motion !== undefined ? { motion: patch.motion } : {}), ...(patch.transition !== undefined ? { transition: patch.transition } : {}), ...(patch.narration !== undefined ? { narrationOverride: patch.narration } : {}) } });
       if (narrationChanged) await tx.pipelineDependency.upsert({ where: { videoProjectId_revision_key: { videoProjectId, revision: cloned.revision, key: "voice-track" } }, create: { videoProjectId, revision: cloned.revision, key: "voice-track", state: "PENDING" }, update: { state: "PENDING", assetId: null } });
       const status = narrationChanged ? "GENERATING_VOICE" : cloned.hasSubtitles ? "SUBTITLES_READY" : cloned.hasVoice ? "VOICE_READY" : "VISUALS_READY";

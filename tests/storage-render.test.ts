@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { LocalStorageProvider } from "@faceless/storage";
 import { MemoryUsageLedger } from "@faceless/shared";
-import { DependencyService, GenerationAssetWorker, MemoryAssetRepository, RenderAssetWorker } from "@faceless/pipeline";
+import { DependencyService, GenerationAssetWorker, MemoryAssetRepository, RenderAssetWorker, renderQueueJobId } from "@faceless/pipeline";
 import { RenderExecutionPolicy, SceneRenderCache, createManifest, sceneRenderHash } from "@faceless/renderer";
 
 const tempDirs: string[] = [];
@@ -49,5 +49,11 @@ describe("shared object storage and render boundary", () => {
     expect(policy.attempts).toBe(3);
     expect(policy.isRetryable("ffmpeg_crash")).toBe(true);
     expect(policy.isRetryable("invalid_manifest")).toBe(false);
+  });
+
+  it("uses a fresh queue identity for each explicit rerender", () => {
+    expect(renderQueueJobId("v1", 4, false, "ignored")).toBe("render:v1:4");
+    expect(renderQueueJobId("v1", 4, true, "attempt-a")).toBe("render:v1:4:rerender:attempt-a");
+    expect(renderQueueJobId("v1", 4, true, "attempt-b")).not.toBe(renderQueueJobId("v1", 4, true, "attempt-a"));
   });
 });

@@ -14,7 +14,7 @@ from omnivoice import OmniVoice
 
 MODEL_ID = os.environ.get("OMNIVOICE_TTS_MODEL", "k2-fsa/OmniVoice")
 HOST = os.environ.get("OMNIVOICE_TTS_HOST", "127.0.0.1")
-PORT = int(os.environ.get("OMNIVOICE_TTS_PORT", "8100"))
+PORT = int(os.environ.get("OMNIVOICE_TTS_PORT", "8101"))
 NUM_STEPS = int(os.environ.get("OMNIVOICE_TTS_NUM_STEPS", "32"))
 GUIDANCE_SCALE = float(os.environ.get("OMNIVOICE_TTS_GUIDANCE_SCALE", "2.0"))
 CHUNK_DURATION = float(os.environ.get("OMNIVOICE_TTS_CHUNK_DURATION", "12.0"))

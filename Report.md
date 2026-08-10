@@ -68,7 +68,7 @@ packages/
   social/         social provider registry + OAuth/publish/analytics contracts
   storage/        local filesystem and S3-compatible object storage providers
   shared/         domain errors, stable hashing, pipeline events, usage ledger, series
-infra/            local infrastructure notes (native Windows + optional Docker)
+infra/            local infrastructure notes (native Windows services)
 docs/             AI_PROVIDERS.md, RENDERER.md, SOCIAL_APIS.md
 tests/            Vitest units + phase2–phase6 smoke suites + test helpers
 ```

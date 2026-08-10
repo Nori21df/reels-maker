@@ -2,22 +2,22 @@
 
 :root {
   color-scheme: dark;
-  --background: #070807;
-  --surface: #10120e;
-  --surface-2: #151811;
-  --surface-3: #1c2018;
-  --sidebar: #090a08;
-  --border: #252820;
-  --border-strong: #30342a;
+  --background: #0f120e;
+  --surface: #171a15;
+  --surface-2: #1c201a;
+  --surface-3: #23281f;
+  --sidebar: #121512;
+  --border: #2e332a;
+  --border-strong: #3c4236;
   --foreground: #f5f7ef;
-  --muted: #929789;
-  --muted-soft: #747a6e;
-  --muted-faint: #555b50;
+  --muted: #a4a996;
+  --muted-soft: #878d7e;
+  --muted-faint: #6b7162;
   --accent: #d7ff62;
   --accent-hover: #e1ff87;
   --accent-foreground: #11130d;
   --accent-soft: rgba(215,255,98,.1);
-  --grid-line: rgba(255,255,255,.025);
+  --grid-line: rgba(255,255,255,.05);
 }
 :root[data-theme="light"] {
   color-scheme: light;
@@ -39,7 +39,7 @@
   --grid-line: rgba(44,55,31,.045);
 }
 * { box-sizing: border-box; }
-html { background: var(--background); }
+html { background: var(--background); scroll-behavior: smooth; }
 body { margin: 0; background: var(--background); color: var(--foreground); font-family: var(--font-inter), sans-serif; transition: background-color .2s ease, color .2s ease; }
 button, a { font: inherit; }
 button { cursor: pointer; }

@@ -7,12 +7,13 @@ import type { SeriesInput } from "@faceless/shared";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Textarea } from "./ui/textarea";
+import { useToast } from "./toast-provider";
 import { readResponseBody, responseError, transportError } from "../lib/client-request";
 
 const defaults: SeriesInput = { name: "", description: "", niche: "", language: "English", targetDuration: 45, aspectRatio: "9:16", visualStyle: "Dark cinematic illustration", voiceId: "narrator-male-warm", musicMode: "cinematic" };
 
 export function SeriesForm({ seriesId, initial = defaults }: { seriesId?: string; initial?: SeriesInput }) {
-  const router = useRouter(); const [pending, setPending] = useState(false); const [error, setError] = useState<string>();
+  const router = useRouter(); const { push } = useToast(); const [pending, setPending] = useState(false); const [error, setError] = useState<string>();
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault(); setPending(true); setError(undefined);
     const data = new FormData(event.currentTarget);
@@ -20,11 +21,12 @@ export function SeriesForm({ seriesId, initial = defaults }: { seriesId?: string
     try {
       const response = await fetch(seriesId ? `/api/series/${seriesId}` : "/api/series", { method: seriesId ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
       const result = await readResponseBody(response);
-      if (!response.ok) { const first = result.fields && Object.values(result.fields).flat()[0]; setError(String(first || responseError(result, "Unable to save this Series"))); return; }
+      if (!response.ok) { const first = result.fields && Object.values(result.fields).flat()[0]; const message = String(first || responseError(result, "Unable to save this Series")); setError(message); push("error", message); return; }
       const series = result.series as { id?: string } | undefined;
-      if (!series?.id) { setError("Series response was incomplete. Please try again."); return; }
+      if (!series?.id) { const message = "Series response was incomplete. Please try again."; setError(message); push("error", message); return; }
+      push("success", seriesId ? "Series updated" : "Series created");
       router.push(`/series/${series.id}`); router.refresh();
-    } catch (reason) { setError(transportError(reason, "Unable to save this Series.")); }
+    } catch (reason) { const message = transportError(reason, "Unable to save this Series."); setError(message); push("error", message); }
     finally { setPending(false); }
   }
   return <form onSubmit={submit} className="grid gap-6 xl:grid-cols-[1fr_360px]">

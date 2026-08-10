@@ -72,7 +72,7 @@ DEV_AUTH_PASSWORD=choose-a-local-password
 
 Open `http://localhost:3000/login` and use any valid development email, a display name, and that password. The credentials provider refuses authentication in production. To use Google OAuth, configure `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`; do not enable development credentials for a deployed environment.
 
-Docker is optional. Developers who prefer containers may run `docker compose up -d`; the application uses the same `DATABASE_URL` and `REDIS_URL` either way.
+This project uses the native Windows PostgreSQL service and Memurai/Redis configured through `DATABASE_URL` and `REDIS_URL`.
 
 ## Validation
 

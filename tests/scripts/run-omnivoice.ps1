@@ -9,7 +9,7 @@ if (-not (Test-Path -LiteralPath $alignmentPython)) { throw "faster-whisper runt
 if (-not $env:HF_HOME) { $env:HF_HOME = Join-Path $runtimeRoot "models" }
 if (-not $env:OMNIVOICE_TTS_MODEL) { $env:OMNIVOICE_TTS_MODEL = "k2-fsa/OmniVoice" }
 if (-not $env:OMNIVOICE_TTS_HOST) { $env:OMNIVOICE_TTS_HOST = "127.0.0.1" }
-if (-not $env:OMNIVOICE_TTS_PORT) { $env:OMNIVOICE_TTS_PORT = "8100" }
+if (-not $env:OMNIVOICE_TTS_PORT) { $env:OMNIVOICE_TTS_PORT = "8101" }
 if (-not $env:OMNIVOICE_TTS_NUM_STEPS) { $env:OMNIVOICE_TTS_NUM_STEPS = "32" }
 if (-not $env:OMNIVOICE_TTS_GUIDANCE_SCALE) { $env:OMNIVOICE_TTS_GUIDANCE_SCALE = "2.0" }
 if (-not $env:OMNIVOICE_TTS_CHUNK_DURATION) { $env:OMNIVOICE_TTS_CHUNK_DURATION = "12.0" }

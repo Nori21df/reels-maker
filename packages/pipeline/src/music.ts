@@ -49,7 +49,7 @@ export class MusicService {
       const track = trackId ? await tx.musicTrack.findUnique({ where: { id: trackId } }) : null;
       if (trackId && (!track || track.userId !== project.series.userId || !track.active)) throw new DomainError("MUSIC_TRACK_NOT_FOUND", "Music track was not found");
       if (project.musicTrackId === trackId) return { changed: false as const };
-      const cloned = await cloneCurrentRevision(tx, project, { cloneVoiceAndSubtitles: true, cloneMusic: false });
+      const cloned = await cloneCurrentRevision(tx, project, { cloneVoice: true, cloneSubtitles: true, cloneMusic: false });
       let musicAssetId: string | undefined;
       if (track) {
         const id = `music:${videoProjectId}:${cloned.revision}`;

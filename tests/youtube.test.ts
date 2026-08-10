@@ -177,3 +177,114 @@ describe("Phase 9 YouTube publishing", () => {
     await expect(provider.publishVideo({ title: "t", description: "d", body: Buffer.from([1]) }, { accessToken: "a", reauthRequired: true, expiresAt: new Date(Date.now() + 3_600_000) })).rejects.toMatchObject({ code: "SOCIAL_REAUTH_REQUIRED" });
   });
 });
+
+describe("Phase 9 resumable upload protocol", () => {
+  const future = new Date(Date.now() + 3_600_000);
+
+  it("initializes against the correct Google endpoint with OAuth and media headers", async () => {
+    let initUrl = "";
+    let initHeaders: Record<string, string> = {};
+    let initBody: { snippet?: { title?: string }; status?: { privacyStatus?: string } } = {};
+    const body = Buffer.from([1, 2, 3, 4]);
+    const provider = new YouTubeSocialProvider({
+      clientId: "client-1",
+      clientSecret: "secret-1",
+      fetch: mockFetch([
+        { match: (url) => url.includes("uploadType=resumable"), respond: (url, init) => { initUrl = url; initHeaders = Object.fromEntries(new Headers(init?.headers).entries()); initBody = JSON.parse(String(init?.body)); return response({}, { status: 200, headers: { location: "https://upload.googleapis.com/up/9" } }); } },
+        { match: (url) => url === "https://upload.googleapis.com/up/9", respond: () => response({ id: "vid-9" }, { status: 200 }) },
+        { match: () => true, respond: () => response({ items: [{ status: { uploadStatus: "processed" } }] }) },
+      ]),
+    });
+    await provider.publishVideo({ title: "T", description: "D", tags: ["x"], body }, { accessToken: "token-1", refreshToken: "refresh-1", expiresAt: future });
+    const parsed = new URL(initUrl);
+    expect(`${parsed.origin}${parsed.pathname}`).toBe("https://www.googleapis.com/upload/youtube/v3/videos");
+    expect(parsed.searchParams.get("uploadType")).toBe("resumable");
+    expect(parsed.searchParams.get("part")).toBe("snippet,status");
+    expect(initUrl).toContain("snippet%2Cstatus");
+    expect(initHeaders.authorization).toBe("Bearer token-1");
+    expect(initHeaders["x-upload-content-type"]).toBe("video/mp4");
+    expect(initHeaders["x-upload-content-length"]).toBe("4");
+    expect(initHeaders["content-type"]).toContain("application/json");
+    expect(initBody.snippet?.title).toBe("T");
+    expect(initBody.status?.privacyStatus).toBe("private");
+  });
+
+  it("PUTs the exact video bytes to the upload session Location", async () => {
+    let putUrl = "";
+    let putHeaders: Record<string, string> = {};
+    let putBody: Uint8Array = new Uint8Array(0);
+    const body = Buffer.from([9, 8, 7, 6, 5]);
+    const provider = new YouTubeSocialProvider({
+      clientId: "client-1",
+      clientSecret: "secret-1",
+      fetch: mockFetch([
+        { match: (url) => url.includes("uploadType=resumable"), respond: () => response({}, { status: 200, headers: { location: "https://upload.googleapis.com/up/42" } }) },
+        { match: (url) => url === "https://upload.googleapis.com/up/42", respond: (url, init) => { putUrl = url; putHeaders = Object.fromEntries(new Headers(init?.headers).entries()); putBody = init?.body as Uint8Array; return response({ id: "vid-42" }, { status: 200 }); } },
+        { match: () => true, respond: () => response({ items: [{ status: { uploadStatus: "processed" } }] }) },
+      ]),
+    });
+    await provider.publishVideo({ title: "T", description: "D", body }, { accessToken: "a", refreshToken: "r", expiresAt: future });
+    expect(putUrl).toBe("https://upload.googleapis.com/up/42");
+    expect(putHeaders["content-type"]).toBe("video/mp4");
+    expect(putHeaders["content-length"]).toBe("5");
+    expect(Array.from(new Uint8Array(putBody))).toEqual(Array.from(body));
+  });
+
+  it("surfaces Google diagnostics for a 404 initialization", async () => {
+    const provider = new YouTubeSocialProvider({
+      clientId: "client-1",
+      clientSecret: "secret-1",
+      fetch: mockFetch([
+        { match: () => true, respond: () => response({ error: { code: 404, message: "The video was not found", errors: [{ reason: "notFound", message: "The video was not found" }] } }, { status: 404 }) },
+      ]),
+    });
+    const error = await provider.publishVideo({ title: "t", description: "d", body: Buffer.from([1]) }, { accessToken: "a" }).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(DomainError);
+    expect((error as DomainError).code).toBe("YOUTUBE_UPLOAD_INIT_FAILED");
+    expect((error as DomainError).kind).toBe("permanent");
+    expect(String((error as DomainError).message)).toContain("YouTube upload initialization failed (404)");
+    expect(String((error as DomainError).message)).toContain("The video was not found");
+    expect((error as DomainError).details).toMatchObject({ stage: "upload-init", status: 404, googleReason: "notFound" });
+    expect(JSON.stringify((error as DomainError).details)).not.toContain("accessToken");
+  });
+
+  it("requires the upload session Location header", async () => {
+    const provider = new YouTubeSocialProvider({
+      clientId: "client-1",
+      clientSecret: "secret-1",
+      fetch: mockFetch([{ match: () => true, respond: () => response({}, { status: 200 }) }]),
+    });
+    await expect(provider.publishVideo({ title: "t", description: "d", body: Buffer.from([1]) }, { accessToken: "a" })).rejects.toMatchObject({ code: "YOUTUBE_UPLOAD_SESSION_MISSING", kind: "retryable" });
+  });
+
+  it("keeps quota and reauth mappings with staged diagnostics", async () => {
+    const quota = new YouTubeSocialProvider({
+      clientId: "client-1",
+      clientSecret: "secret-1",
+      fetch: mockFetch([{ match: () => true, respond: () => response({ error: { errors: [{ reason: "quotaExceeded", message: "The request cannot be completed" }] } }, { status: 429 }) }]),
+    });
+    const quotaError = await quota.publishVideo({ title: "t", description: "d", body: Buffer.from([1]) }, { accessToken: "a" }).catch((caught: unknown) => caught);
+    expect(quotaError).toMatchObject({ code: "YOUTUBE_QUOTA_EXCEEDED", kind: "retryable" });
+    expect((quotaError as DomainError).details).toMatchObject({ stage: "upload-init", status: 429, googleReason: "quotaExceeded" });
+
+    const reauth = new YouTubeSocialProvider({
+      clientId: "client-1",
+      clientSecret: "secret-1",
+      fetch: mockFetch([{ match: () => true, respond: () => response({ error: { code: 401 } }, { status: 401 }) }]),
+    });
+    const reauthError = await reauth.publishVideo({ title: "t", description: "d", body: Buffer.from([1]) }, { accessToken: "a" }).catch((caught: unknown) => caught);
+    expect(reauthError).toMatchObject({ code: "SOCIAL_REAUTH_REQUIRED", kind: "permanent" });
+    expect((reauthError as DomainError).details).toMatchObject({ stage: "upload-init", status: 401 });
+  });
+
+  it("does not misclassify YouTube's HTTP 403 quota response as reauthentication", async () => {
+    const provider = new YouTubeSocialProvider({
+      clientId: "client-1",
+      clientSecret: "secret-1",
+      fetch: mockFetch([{ match: () => true, respond: () => response({ error: { code: 403, errors: [{ reason: "quotaExceeded", message: "Daily quota exhausted" }] } }, { status: 403 }) }]),
+    });
+    const error = await provider.publishVideo({ title: "t", description: "d", body: Buffer.from([1]) }, { accessToken: "a" }).catch((caught: unknown) => caught);
+    expect(error).toMatchObject({ code: "YOUTUBE_QUOTA_EXCEEDED", kind: "retryable" });
+    expect((error as DomainError).details).toMatchObject({ stage: "upload-init", status: 403, googleReason: "quotaExceeded" });
+  });
+});

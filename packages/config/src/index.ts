@@ -33,7 +33,7 @@ const envSchema = z.object({
   NVIDIA_NIM_KEY: z.string().optional(),
   NVIDIA_NIM_IMAGE_MODEL: z.literal("black-forest-labs/flux.2-klein-4b").default("black-forest-labs/flux.2-klein-4b"),
   OPENAI_TTS_MODEL: z.string().min(1).default("gpt-4o-mini-tts"),
-  OMNIVOICE_TTS_URL: z.string().url().default("http://127.0.0.1:8100"),
+  OMNIVOICE_TTS_URL: z.string().url().default("http://127.0.0.1:8101"),
   OMNIVOICE_TTS_MODEL: z.string().min(1).default("k2-fsa/OmniVoice"),
   SUBTITLE_ALIGNMENT_PROVIDER: z.enum(["faster-whisper-local"]).default("faster-whisper-local"),
   SUBTITLE_ALIGNMENT_URL: z.string().url().default("http://127.0.0.1:8102"),

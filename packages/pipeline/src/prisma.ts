@@ -1,4 +1,5 @@
 import { Prisma, type AssetLifecycle } from "@faceless/prisma-phase4";
+import { randomUUID } from "node:crypto";
 import { db, PrismaUsageLedger } from "@faceless/db";
 import type { QueueBroker } from "@faceless/queue";
 import { createManifest, PHASE6_RENDERER_VERSION, type RenderManifestData } from "@faceless/renderer";
@@ -7,6 +8,11 @@ import type { StorageProvider } from "@faceless/storage";
 import { DomainError, type PipelineEvent } from "@faceless/shared";
 
 type LivePublisher = (event: PipelineEvent) => Promise<void>;
+
+export function renderQueueJobId(videoProjectId: string, revision: number, force = false, nonce: string = randomUUID()) {
+  const base = `render:${videoProjectId}:${revision}`;
+  return force ? `${base}:rerender:${nonce}` : base;
+}
 
 export class PrismaGenerationAssetWorker {
   constructor(private readonly storage: StorageProvider, private readonly publishLive: LivePublisher) {}
@@ -33,14 +39,15 @@ export class PrismaGenerationAssetWorker {
 export class PrismaRenderCoordinator {
   constructor(private readonly queues: QueueBroker) {}
 
-  async enqueueIfReady(data: RenderManifestData) {
+  async enqueueIfReady(data: RenderManifestData, force = false) {
     const rendererVersion = PHASE6_RENDERER_VERSION;
     const immutable = createManifest(data, rendererVersion);
-    const jobId = `render:${data.videoProjectId}:${data.revision}`;
+    const renderJobId = `render:${data.videoProjectId}:${data.revision}`;
+    const queueJobId = renderQueueJobId(data.videoProjectId, data.revision, force);
     const row = await db.$transaction(async (tx) => {
       const project = await tx.videoProject.findUniqueOrThrow({ where: { id: data.videoProjectId }, select: { revision: true, status: true } });
       if (project.revision !== data.revision) throw new DomainError("STALE_REVISION", "Render request belongs to a stale revision");
-      if (project.status === "READY") return null;
+      if (project.status === "READY" && !force) return null;
       const requiredAssetIds = new Set([data.voiceAssetId, data.subtitleAssetId, ...data.scenes.map((scene) => scene.imageAssetId)]);
       const dependencies = await tx.pipelineDependency.findMany({ where: { videoProjectId: data.videoProjectId, revision: data.revision, assetId: { in: [...requiredAssetIds] } } });
       const readyAssetIds = new Set(dependencies.filter((item) => item.state === "READY").map((item) => item.assetId));
@@ -51,14 +58,13 @@ export class PrismaRenderCoordinator {
         update: {},
       });
       if (manifest.manifestHash !== immutable.manifestHash) throw new DomainError("IMMUTABLE_MANIFEST_CONFLICT", "The current revision already has a different render manifest");
-      await tx.renderJob.upsert({ where: { id: jobId }, create: { id: jobId, videoProjectId: data.videoProjectId, renderManifestId: manifest.id, status: "QUEUED" }, update: { status: "QUEUED", progress: 0, errorCode: null, errorMessage: null, finishedAt: null } });
+      await tx.renderJob.upsert({ where: { id: renderJobId }, create: { id: renderJobId, videoProjectId: data.videoProjectId, renderManifestId: manifest.id, status: "QUEUED" }, update: { status: "QUEUED", progress: 0, errorCode: null, errorMessage: null, startedAt: null, finishedAt: null } });
       await tx.videoProject.update({ where: { id: data.videoProjectId }, data: { status: "RENDER_QUEUED", currentStage: "RENDER_QUEUED", progress: 76, errorCode: null, errorMessage: null } });
       await tx.pipelineEvent.create({ data: { videoProjectId: data.videoProjectId, stage: "RENDER", eventType: "render.queued", progress: 76, message: "Immutable render manifest queued", metadata: { renderManifestId: manifest.id, manifestHash: immutable.manifestHash, rendererVersion } } });
       return manifest;
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     if (!row) return false;
-    await this.queues.enqueue("render", { id: jobId, name: "render-video", data: { renderManifestId: row.id }, attempts: 3 });
-    return true;
+    return this.queues.enqueue("render", { id: queueJobId, name: "render-video", data: { renderManifestId: row.id }, attempts: 3 });
   }
 }
 

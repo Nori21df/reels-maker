@@ -85,7 +85,10 @@ export type RetryPolicy = { attempts: number; timeoutMs: number };
 const defaultPolicies: Record<AICapability, RetryPolicy> = {
   llm: { attempts: 3, timeoutMs: 45_000 },
   image: { attempts: 2, timeoutMs: 120_000 },
-  tts: { attempts: 3, timeoutMs: 90_000 },
+  // Local long-form synthesis can legitimately take several minutes on a
+  // consumer GPU. Keep the timeout above the longest supported video render
+  // window so a healthy request is not abandoned and retried concurrently.
+  tts: { attempts: 3, timeoutMs: 30 * 60_000 },
 };
 const taskCapabilities: Record<AITask, AICapability> = {
   "topic-generation": "llm", "script-generation": "llm", "scene-generation": "llm", "image-generation": "image", tts: "tts",

@@ -37,10 +37,11 @@ function distributeDurations(durationMs: number, original: number[]) {
 export class VideoRenderService {
   constructor(private readonly coordinator: PrismaRenderCoordinator) {}
 
-  async start(userId: string, videoProjectId: string) {
+  async start(userId: string, videoProjectId: string, force = false) {
     const project = await db.videoProject.findFirst({ where: { id: videoProjectId, series: { userId } }, include: { series: true } });
     if (!project) throw new DomainError("VIDEO_NOT_FOUND", "Video project was not found");
-    if (project.status === "READY" && project.lastRenderedRevision === project.revision && project.finalAssetId) return project;
+    if (project.status === "RENDER_QUEUED" || project.status === "RENDERING") return project;
+    if (!force && project.status === "READY" && project.lastRenderedRevision === project.revision && project.finalAssetId) return project;
     const [scenes, images, voice, subtitles, music] = await Promise.all([
       db.scene.findMany({ where: { videoProjectId, revision: project.revision }, orderBy: { sceneIndex: "asc" } }),
       db.asset.findMany({ where: { videoProjectId, revision: project.revision, type: "scene-image", active: true }, orderBy: { version: "desc" } }),
@@ -64,8 +65,8 @@ export class VideoRenderService {
       scenes: scenes.map((scene, index) => ({ sceneId: scene.id, imageAssetId: imageByScene.get(scene.id)!.id, durationMs: durations[index], crop: "center-cover", motion: scene.motion ?? motions[index % motions.length], transition: scene.transition ?? transitions[index % transitions.length] })),
       renderSettings: { width: 1080, height: 1920, fps: 30, crf: 22, preset: "fast" },
     };
-    const enqueued = await this.coordinator.enqueueIfReady(manifest);
-    if (!enqueued && project.status !== "READY") throw new DomainError("RENDER_BARRIER_NOT_READY", "Required dependency records are not ready");
+    const enqueued = await this.coordinator.enqueueIfReady(manifest, force);
+    if (!enqueued && (force || project.status !== "READY")) throw new DomainError("RENDER_BARRIER_NOT_READY", "Required dependency records are not ready");
     return db.videoProject.findUniqueOrThrow({ where: { id: videoProjectId } });
   }
 }

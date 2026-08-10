@@ -7,13 +7,13 @@ function assetData(asset: { id: string; sceneId: string | null; parentAssetId: s
   return { videoProjectId, sceneId, parentAssetId: asset.id, lineageKey: asset.lineageKey, source: "reused", type: asset.type, lifecycle: asset.lifecycle, provider: asset.provider, objectKey: asset.objectKey, mimeType: asset.mimeType, hash: asset.hash, sizeBytes: asset.sizeBytes, version: asset.version, revision, active: true, metadata: asset.metadata as Prisma.InputJsonValue | undefined };
 }
 
-export async function cloneCurrentRevision(tx: Tx, project: NonNullable<Project>, options: { cloneVoiceAndSubtitles: boolean; cloneMusic: boolean }) {
+export async function cloneCurrentRevision(tx: Tx, project: NonNullable<Project>, options: { cloneVoice: boolean; cloneSubtitles: boolean; cloneMusic: boolean }) {
   const revision = project.revision + 1;
   const [scenes, images, voiceTrack, subtitleTrack, musicAsset, topic] = await Promise.all([
     tx.scene.findMany({ where: { videoProjectId: project.id, revision: project.revision }, orderBy: { sceneIndex: "asc" } }),
     tx.asset.findMany({ where: { videoProjectId: project.id, revision: project.revision, type: "scene-image", active: true } }),
-    options.cloneVoiceAndSubtitles ? tx.voiceTrack.findUnique({ where: { videoProjectId_revision: { videoProjectId: project.id, revision: project.revision } }, include: { asset: true } }) : null,
-    options.cloneVoiceAndSubtitles ? tx.subtitleTrack.findFirst({ where: { videoProjectId: project.id, revision: project.revision, active: true }, include: { asset: true, cues: { orderBy: { cueIndex: "asc" } } } }) : null,
+    options.cloneVoice ? tx.voiceTrack.findUnique({ where: { videoProjectId_revision: { videoProjectId: project.id, revision: project.revision } }, include: { asset: true } }) : null,
+    options.cloneSubtitles ? tx.subtitleTrack.findFirst({ where: { videoProjectId: project.id, revision: project.revision, active: true }, include: { asset: true, cues: { orderBy: { cueIndex: "asc" } } } }) : null,
     options.cloneMusic ? tx.asset.findFirst({ where: { videoProjectId: project.id, revision: project.revision, type: "background-music", active: true } }) : null,
     tx.topicHistory.findUnique({ where: { videoProjectId_revision: { videoProjectId: project.id, revision: project.revision } } }),
   ]);

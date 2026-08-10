@@ -10,7 +10,7 @@ function subscribe(callback: () => void) { window.addEventListener(themeEvent, c
 function getTheme(): Theme { return document.documentElement.dataset.theme === "light" ? "light" : "dark"; }
 
 export function ThemeToggle({ showLabel = false, className }: { showLabel?: boolean; className?: string }) {
-  const theme = useSyncExternalStore(subscribe, getTheme, () => "dark");
+  const theme = useSyncExternalStore(subscribe, getTheme, () => "light");
   function toggle() {
     const next: Theme = theme === "dark" ? "light" : "dark";
     document.documentElement.dataset.theme = next;

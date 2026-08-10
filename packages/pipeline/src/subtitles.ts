@@ -5,6 +5,8 @@ import type { QueueBroker } from "@faceless/queue";
 import { publishVideoEvent } from "@faceless/queue";
 import { DomainError, joinSceneNarration, logger, type PipelineEvent } from "@faceless/shared";
 import type { StorageProvider } from "@faceless/storage";
+import { cloneCurrentRevision } from "./revision";
+import { withSerializableRetry } from "./transaction";
 
 export type WordTiming = { text: string; startMs: number; endMs: number; confidence?: number };
 export type SubtitleCueData = { startMs: number; endMs: number; text: string; words: WordTiming[] };
@@ -201,15 +203,37 @@ export class SubtitleGenerationService {
     if (!voice) throw new DomainError("VOICE_REQUIRED", "Narration audio is required before subtitle generation");
     if (project.status === "GENERATING_SUBTITLES") return project;
     if (existing && !options.force) return project;
+    if (existing && options.force) {
+      const prepared = await this.prepareRegenerationRevision(userId, videoProjectId);
+      await publish(prepared.event);
+      await this.queues.enqueue("generation", { id: `subtitles:${videoProjectId}:${prepared.revision}:${Date.now()}`, name: "generate-subtitles", data: { videoProjectId, revision: prepared.revision, userId }, attempts: 3 });
+      return prepared.project;
+    }
     const transition = await db.$transaction(async (tx) => {
       await tx.pipelineDependency.upsert({ where: { videoProjectId_revision_key: { videoProjectId, revision: project.revision, key: subtitleDependencyKey } }, create: { videoProjectId, revision: project.revision, key: subtitleDependencyKey, state: "PENDING" }, update: { state: "PENDING", assetId: null } });
       const updated = await tx.videoProject.update({ where: { id: videoProjectId }, data: { status: "GENERATING_SUBTITLES", currentStage: "SUBTITLES", progress: 68, errorCode: null, errorMessage: null } });
-      const event = mapEvent(await tx.pipelineEvent.create({ data: { videoProjectId, stage: "SUBTITLES", eventType: options.force ? "subtitles.regeneration-started" : "subtitles.started", progress: 68, message: "Word-level alignment queued", metadata: { revision: project.revision } } }));
+      const event = mapEvent(await tx.pipelineEvent.create({ data: { videoProjectId, stage: "SUBTITLES", eventType: "subtitles.started", progress: 68, message: "Word-level alignment queued", metadata: { revision: project.revision } } }));
       return { project: updated, event };
     });
     await publish(transition.event);
-    await this.queues.enqueue("generation", { id: `subtitles:${videoProjectId}:${project.revision}:${options.force ? Date.now() : "initial"}`, name: "generate-subtitles", data: { videoProjectId, revision: project.revision, userId }, attempts: 3 });
+    await this.queues.enqueue("generation", { id: `subtitles:${videoProjectId}:${project.revision}:initial`, name: "generate-subtitles", data: { videoProjectId, revision: project.revision, userId }, attempts: 3 });
     return transition.project;
+  }
+
+  private async prepareRegenerationRevision(userId: string, videoProjectId: string) {
+    return withSerializableRetry(() => db.$transaction(async (tx) => {
+      const project = await tx.videoProject.findFirst({ where: { id: videoProjectId, series: { userId } } });
+      if (!project?.script) throw new DomainError("VIDEO_SCRIPT_REQUIRED", "A complete script is required before subtitle generation");
+      const voice = await tx.voiceTrack.findUnique({ where: { videoProjectId_revision: { videoProjectId, revision: project.revision } } });
+      if (!voice) throw new DomainError("VOICE_REQUIRED", "Narration audio is required before subtitle generation");
+      const tracks = await tx.subtitleTrack.findFirst({ where: { videoProjectId, revision: project.revision, active: true } });
+      if (!tracks) throw new DomainError("SUBTITLE_NOT_FOUND", "Subtitles must exist before realignment");
+      const cloned = await cloneCurrentRevision(tx, project, { cloneVoice: true, cloneSubtitles: false, cloneMusic: true });
+      await tx.pipelineDependency.create({ data: { videoProjectId, revision: cloned.revision, key: subtitleDependencyKey, state: "PENDING" } });
+      const updated = await tx.videoProject.update({ where: { id: videoProjectId }, data: { revision: cloned.revision, status: "GENERATING_SUBTITLES", currentStage: "SUBTITLES", progress: 68, finalAssetId: null, errorCode: null, errorMessage: null } });
+      const event = mapEvent(await tx.pipelineEvent.create({ data: { videoProjectId, stage: "SUBTITLES", eventType: "subtitles.regeneration-started", progress: 68, message: "Word-level realignment queued on a new revision", metadata: { revision: cloned.revision } } }));
+      return { project: updated, revision: cloned.revision, event };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }));
   }
 }
 
